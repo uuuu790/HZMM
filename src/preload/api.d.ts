@@ -155,12 +155,13 @@ export interface NxmStatus {
   isDefault: boolean
 }
 
-/** One nxm:// install event, as the preload merges the four push channels. */
+/** One nxm:// install event, as the preload merges the five push channels. */
 export type NxmEvent =
   | ({ type: 'started' } & IpcEventMap['nxm:install-started'])
   | ({ type: 'done' } & IpcEventMap['nxm:install-done'])
   | ({ type: 'failed' } & IpcEventMap['nxm:install-failed'])
   | ({ type: 'wrong-game' } & IpcEventMap['nxm:wrong-game'])
+  | ({ type: 'confirm-game-running' } & IpcEventMap['nxm:confirm-game-running'])
 
 // ---------------------------------------------------------------------------
 // Channels
@@ -242,6 +243,10 @@ export interface IpcInvokeMap {
   // nxm
   'nxm:get-status': () => NxmStatus
   'nxm:set-enabled': (enabled: boolean) => NxmStatus & { error?: string }
+  /** Answers nxm:confirm-game-running; false when that question is no longer pending. */
+  'nxm:answer-game-running': (requestId: string, proceed: boolean) => boolean
+  /** The nxm:confirm-game-running questions still unanswered (for a renderer that reloaded). */
+  'nxm:pending-game-running': () => Array<IpcEventMap['nxm:confirm-game-running']>
 
   // steam workshop (dev-only)
   'steam:browse': (opts?: WorkshopBrowseOptions | null) => WorkshopBrowseResult
@@ -287,6 +292,8 @@ export interface IpcEventMap {
   /** Percent 0–100, or -1 once when the total size is unknown. */
   'mods:download-progress': number
   'ue4ss:progress': number
+  /** An install found UE4SS's Mods folder gone and recreated it empty: UE4SS needs a repair. */
+  'ue4ss:needs-repair': { missing: 'mods' | 'shared' }
   'app-update:progress': number
   /** The updater's error message. */
   'app-update:install-failed': string
@@ -297,6 +304,8 @@ export interface IpcEventMap {
   /** error 'NEXUS_API_KEY_REQUIRED' when no API key is set. */
   'nxm:install-failed': { modId: number; error: string }
   'nxm:wrong-game': { game: string }
+  /** A link arrived while the game runs: ask the player, answer with nxm:answer-game-running. */
+  'nxm:confirm-game-running': { requestId: string; modId: number; fileId: number }
 }
 
 // ---------------------------------------------------------------------------
@@ -345,6 +354,7 @@ export interface HzmmApi {
     update: InvokeMethod<'ue4ss:update'>
     installFromFile: InvokeMethod<'ue4ss:install-from-file'>
     onProgress: Subscribe<IpcEventMap['ue4ss:progress']>
+    onNeedsRepair: Subscribe<IpcEventMap['ue4ss:needs-repair']>
   }
   game: {
     detectPath: InvokeMethod<'game:detect-path'>
@@ -389,6 +399,8 @@ export interface HzmmApi {
   nxm: {
     getStatus: InvokeMethod<'nxm:get-status'>
     setEnabled: InvokeMethod<'nxm:set-enabled'>
+    answerGameRunning: InvokeMethod<'nxm:answer-game-running'>
+    pendingGameRunning: InvokeMethod<'nxm:pending-game-running'>
     onEvent: Subscribe<NxmEvent>
   }
   steam: {

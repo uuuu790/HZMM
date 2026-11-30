@@ -239,9 +239,12 @@ function gameSection(): string {
   let ue4ss: string | null = null
   try {
     const s = checkUe4ssStatus()
+    const broken = s.status === 'repair'
+      ? `; needs repair: ${s.missing === 'mods' ? 'its Mods folder is missing' : 'Mods/shared is missing'}`
+      : ''
     ue4ss = s.status === 'uninstalled'
       ? 'not installed'
-      : `installed${s.version ? `, ${s.version}` : ''}${s.structure ? ` (${s.structure} layout)` : ''}`
+      : `installed${s.version ? `, ${s.version}` : ''}${s.structure ? ` (${s.structure} layout)` : ''}${broken}`
   } catch { /* unreadable */ }
   return kvLines([
     ['Game folder', `${gameFolderKind(gamePath)}${isSteamGame(gamePath) ? '' : ', no Steam manifest'}`],

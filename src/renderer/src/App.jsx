@@ -44,9 +44,11 @@ import { useUpdateHandlers } from './hooks/useUpdateHandlers';
 import { useAppInit } from './hooks/useAppInit';
 import { useUpdateChecker } from './hooks/useUpdateChecker';
 import { useNxm } from './hooks/useNxm';
+import { useGameRunningGuard } from './hooks/useGameRunningGuard';
 import { useNexusSources } from './hooks/useNexusSources';
 import { useAmbientMotion } from './hooks/useAmbientMotion';
-import { setReportOpener, openReport, reportToastOptions } from './utils/report-bridge';
+import { setReportOpener, openReport } from './utils/report-bridge';
+import { showErrorToast } from './utils/error-toast';
 
 // ==========================================
 // Main App Component
@@ -112,7 +114,7 @@ export default function App() {
   // ==========================================
 
   const { toasts, addToast, dismissToast } = useToast();
-  const { confirmModal, showConfirm, closeConfirm } = useConfirmModal();
+  const { confirmModal, showConfirm, queueConfirm, closeConfirm } = useConfirmModal();
 
   // Problem report dialog: { source, context } while open. Error toasts open
   // it through report-bridge, Settings through openReport('settings').
@@ -250,11 +252,14 @@ export default function App() {
     initGame,
   } = useAppInit({ addToast, t, refreshMods });
 
+  // Asks before Nexus installs / updates / profile applies while the game runs.
+  const guardGameRunning = useGameRunningGuard({ isGameRunning, showConfirm: queueConfirm, t });
+
   const {
     updateMap: modUpdateMap, updateCount: modUpdateCount, updatingModId, updateAllBusy, updateProgress: modUpdateProgress, updateAllProgress, handleUpdateMod, handleUpdateAll, runCheck: recheckUpdates,
-  } = useUpdateChecker({ nexusApiKey, addToast, t, refreshMods });
+  } = useUpdateChecker({ nexusApiKey, addToast, t, refreshMods, guardGameRunning });
 
-  const { nxmEnabled, handleSetNxmEnabled } = useNxm({ addToast, t, refreshMods, recheckUpdates });
+  const { nxmEnabled, handleSetNxmEnabled } = useNxm({ addToast, queueConfirm, t, refreshMods, recheckUpdates });
 
   // filename → Nexus source lookups (claim + rollback features)
   const { linkedMap: nexusLinkedMap, rollbackMap, refreshNexusSources } = useNexusSources({ modules });
@@ -279,8 +284,7 @@ export default function App() {
           refreshNexusSources();
           recheckUpdates(true); // the newer version is available again — show the badge
         } catch (e) {
-          const msg = `${t.rollbackFailed || 'Rollback failed'}: ${e?.message || ''}`;
-          addToast(msg, 'error', reportToastOptions(t, msg));
+          showErrorToast(addToast, t, t.rollbackFailed || 'Rollback failed', e?.message || '');
         }
       },
       'warning'
@@ -316,7 +320,7 @@ export default function App() {
     importModal, importDownloading, importProgress,
     importDownloadAndApply, importApplyAnyway, closeImportModal,
     initProfiles,
-  } = useProfileHandlers({ addToast, showConfirm, closeConfirm, t, modules, persistSetting, refreshMods });
+  } = useProfileHandlers({ addToast, showConfirm, closeConfirm, t, modules, persistSetting, refreshMods, guardGameRunning });
 
   clearActiveProfileRef.current = () => {
     if (activeProfileId !== null) {
@@ -630,6 +634,7 @@ export default function App() {
               t={t} lang={lang} isDark={isDark}
               addToast={addToast}
               setActiveTab={setActiveTab}
+              guardGameRunning={guardGameRunning}
             />
             </Suspense>
           )}

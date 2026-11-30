@@ -3,7 +3,8 @@ import { CheckCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 const ToastContainer = ({ toasts, onDismiss }) => {
   return (
-    <div className="fixed bottom-6 right-6 z-[100] flex flex-col-reverse gap-3 pointer-events-none">
+    // Above the confirm dialog (z-150): a result arriving while it is open stays readable.
+    <div className="fixed bottom-6 right-6 z-[160] flex flex-col-reverse gap-3 pointer-events-none">
       {toasts.map((toast) => (
         <div
           key={toast.id}

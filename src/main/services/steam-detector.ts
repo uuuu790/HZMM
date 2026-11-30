@@ -214,17 +214,32 @@ function getGameExe(gamePath: string | null | undefined): string | null {
   return exe ? join(gamePath, exe) : null
 }
 
-function getUe4ssModsPath(gamePath: string): string | null {
-  const candidates = [
-    join(gamePath, 'HumanitZ', 'Binaries', 'Win64', 'ue4ss', 'Mods'),
-    join(gamePath, 'ue4ss', 'Mods'),
-    join(gamePath, 'Mods')
-  ]
+// The folder holding UE4SS.dll: Win64/ue4ss in today's layout, Win64 itself in
+// the flat one UE4SS used before (3.0.x and older). null = no UE4SS core.
+function getUe4ssCoreDir(gamePath: string): string | null {
+  const win64 = join(gamePath, 'HumanitZ', 'Binaries', 'Win64')
+  for (const dir of [join(win64, 'ue4ss'), win64]) {
+    if (fs.existsSync(join(dir, 'UE4SS.dll'))) return dir
+  }
+  return null
+}
 
-  for (const p of candidates) {
+// The Mods folder UE4SS reads: the one beside its UE4SS.dll (Win64/ue4ss/Mods,
+// or Win64/Mods in the flat layout), and no other — a Mods folder of the other
+// layout is never loaded, and installing into it or rotating out of it would
+// lose the player's working copy. null = that folder doesn't exist.
+function getUe4ssModsPath(gamePath: string): string | null {
+  const core = getUe4ssCoreDir(gamePath)
+  if (core) {
+    const mods = join(core, 'Mods')
+    return fs.existsSync(mods) ? mods : null
+  }
+  // No UE4SS.dll (removed, or quarantined by an antivirus): still list the
+  // mods where they were.
+  const win64 = join(gamePath, 'HumanitZ', 'Binaries', 'Win64')
+  for (const p of [join(win64, 'ue4ss', 'Mods'), join(gamePath, 'ue4ss', 'Mods'), join(gamePath, 'Mods')]) {
     if (fs.existsSync(p)) return p
   }
-
   return null
 }
 
@@ -327,4 +342,4 @@ async function getGameVersion(gamePath: string | null | undefined): Promise<Game
   return null
 }
 
-export { detectGamePath, getPaksPath, getAllPaksPaths, listPaksDirs, getGameExe, getUe4ssModsPath, getGameVersion, getGameVersionCached, isSteamGame, HUMANITZ_APP_ID }
+export { detectGamePath, getPaksPath, getAllPaksPaths, listPaksDirs, getGameExe, getUe4ssCoreDir, getUe4ssModsPath, getGameVersion, getGameVersionCached, isSteamGame, HUMANITZ_APP_ID }

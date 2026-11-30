@@ -248,6 +248,11 @@ describe('startup failure (native dialogs)', () => {
     const dir = path.join(store.dir, 'reports')
     return fs.existsSync(dir) ? fs.readdirSync(dir) : []
   }
+  // A cancelled report keeps its saved file; named by the second, the next
+  // test's file only overwrote it when both ran within the same second.
+  beforeEach(() => {
+    fs.rmSync(path.join(store.dir, 'reports'), { recursive: true, force: true })
+  })
 
   it('closing the error box sends nothing', async () => {
     dialogs.answers = [1]

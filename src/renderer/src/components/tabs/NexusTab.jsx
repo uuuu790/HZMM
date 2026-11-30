@@ -5,7 +5,7 @@ import NexusModCardSkeleton from '../common/NexusModCardSkeleton';
 import NexusModDetailModal from '../modals/NexusModDetailModal';
 import NexusFileSelectModal from '../modals/NexusFileSelectModal';
 import { isSelfMod } from '../../utils/nexus-self';
-import { reportToastOptions } from '../../utils/report-bridge';
+import { showErrorToast } from '../../utils/error-toast';
 
 // ============================================================
 // Sort segments — map to V2 nexus:list-mods sort enum values.
@@ -41,7 +41,7 @@ function GateCard({ icon: Icon, title, description, cta, onCta, iconColor }) {
 // ============================================================
 // Main browse UI
 // ============================================================
-function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettings }) {
+function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettings, guardGameRunning = (run) => run() }) {
   const [category, setCategory] = useState('latest_added');
   const [mods, setMods] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -194,6 +194,13 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
       addToast(t.nexusPremiumRequired, 'error');
       return;
     }
+    // Asked here while the game runs; a file picker this opens then installs
+    // without asking again (askedWhileRunning), or asks itself when the game
+    // started after it opened.
+    guardGameRunning((askedWhileRunning) => quickInstall(mod, askedWhileRunning));
+  };
+
+  const quickInstall = async (mod, askedWhileRunning) => {
     // Coerce to number for the IPC — backend guards with Number.isInteger
     // and V2 GraphQL isn't consistent about whether ID comes back as string
     // or number. (Previously only worked because Nexus happened to send ints.)
@@ -202,6 +209,7 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
     // Probe the file list first. One Main file → backend picks it (same
     // as the old "install latest" behavior). Multiple → surface a picker
     // so the user can pick between Vanilla/Modded/compat variants etc.
+    let mainFiles;
     try {
       // IPC returns { ok, files } (not a bare array) — unwrap carefully.
       const filesRes = await window.api.nexus.getModFiles(modIdNum);
@@ -209,40 +217,53 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
         throw new Error(filesRes?.error || filesRes?.reason || 'fetch-files-failed');
       }
       const allFiles = Array.isArray(filesRes.files) ? filesRes.files : [];
-      const mainFiles = allFiles.filter(f => f.category_id === 1);
-
-      if (mainFiles.length > 1) {
-        // Sort newest-first so the likely "latest" candidate is on top.
-        mainFiles.sort((a, b) => {
-          const ta = typeof a.uploaded_timestamp === 'string'
-            ? Date.parse(a.uploaded_timestamp)
-            : (a.uploaded_timestamp || 0) * 1000;
-          const tb = typeof b.uploaded_timestamp === 'string'
-            ? Date.parse(b.uploaded_timestamp)
-            : (b.uploaded_timestamp || 0) * 1000;
-          return tb - ta;
-        });
-        setInstallingModId(null);
-        setFilePicker({ mod, files: mainFiles });
-        return;
-      }
-
-      // 0 or 1 Main file → let the backend's resolver do its thing
-      // (which also handles the "fall back to any file if no Main" case).
-      await window.api.nexus.installMod(modIdNum);
-      addToast(`${t.nexusInstalledToast}: ${mod.name}`, 'success');
-      refreshInstalledSet();
+      mainFiles = allFiles.filter(f => f.category_id === 1);
     } catch (err) {
-      const failMsg = `${t.nexusInstallFailedToast}: ${err?.message || err}`;
-      addToast(failMsg, 'error', reportToastOptions(t, failMsg));
-    } finally {
+      showErrorToast(addToast, t, t.nexusInstallFailedToast, err?.message || err);
       setInstallingModId(null);
       setDownloadProgress(null);
+      return;
     }
+
+    if (mainFiles.length > 1) {
+      // Sort newest-first so the likely "latest" candidate is on top.
+      mainFiles.sort((a, b) => {
+        const ta = typeof a.uploaded_timestamp === 'string'
+          ? Date.parse(a.uploaded_timestamp)
+          : (a.uploaded_timestamp || 0) * 1000;
+        const tb = typeof b.uploaded_timestamp === 'string'
+          ? Date.parse(b.uploaded_timestamp)
+          : (b.uploaded_timestamp || 0) * 1000;
+        return tb - ta;
+      });
+      setInstallingModId(null);
+      setFilePicker({ mod, files: mainFiles, askedWhileRunning: !!askedWhileRunning });
+      return;
+    }
+
+    // 0 or 1 Main file → let the backend's resolver do its thing
+    // (which also handles the "fall back to any file if no Main" case).
+    const install = async () => {
+      setInstallingModId(modIdNum);
+      try {
+        await window.api.nexus.installMod(modIdNum);
+        addToast(`${t.nexusInstalledToast}: ${mod.name}`, 'success');
+        refreshInstalledSet();
+      } catch (err) {
+        showErrorToast(addToast, t, t.nexusInstallFailedToast, err?.message || err);
+      } finally {
+        setInstallingModId(null);
+        setDownloadProgress(null);
+      }
+    };
+    if (askedWhileRunning) return install();
+    // The lookup took a moment: a game started meanwhile is asked about now.
+    setInstallingModId(null);
+    guardGameRunning(() => install());
   };
 
   // Called by NexusFileSelectModal when the user picks a specific Main file.
-  const handlePickedFileInstall = async (file) => {
+  const handlePickedFileInstall = (file) => {
     if (!filePicker || installingFileId) return;
     if (noKey) {
       addToast(t.nexusNoKeyInstall, 'error');
@@ -252,20 +273,23 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
       addToast(t.nexusPremiumRequired, 'error');
       return;
     }
-    const { mod } = filePicker;
-    setInstallingFileId(file.file_id);
-    try {
-      await window.api.nexus.installFile(Number(mod.modId), file.file_id);
-      addToast(`${t.nexusInstalledToast}: ${mod.name}`, 'success');
-      refreshInstalledSet();
-      setFilePicker(null);
-    } catch (err) {
-      const failMsg = `${t.nexusInstallFailedToast}: ${err?.message || err}`;
-      addToast(failMsg, 'error', reportToastOptions(t, failMsg));
-    } finally {
-      setInstallingFileId(null);
-      setDownloadProgress(null);
-    }
+    const { mod, askedWhileRunning } = filePicker;
+    const install = async () => {
+      setInstallingFileId(file.file_id);
+      try {
+        await window.api.nexus.installFile(Number(mod.modId), file.file_id);
+        addToast(`${t.nexusInstalledToast}: ${mod.name}`, 'success');
+        refreshInstalledSet();
+        setFilePicker(null);
+      } catch (err) {
+        showErrorToast(addToast, t, t.nexusInstallFailedToast, err?.message || err);
+      } finally {
+        setInstallingFileId(null);
+        setDownloadProgress(null);
+      }
+    };
+    if (askedWhileRunning) install();
+    else guardGameRunning(install);
   };
 
   const openNexusSearch = () => {
@@ -544,6 +568,7 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
           installedSet={installedSet}
           installedList={installedList}
           onInstallComplete={refreshInstalledSet}
+          guardGameRunning={guardGameRunning}
         />
       )}
 
@@ -567,7 +592,7 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
 // No-key + non-premium both enter browse mode (V2 GraphQL doesn't need
 // auth); the install button is what actually gates on Premium.
 // ============================================================
-export default function NexusTab({ t, lang, addToast, setActiveTab }) {
+export default function NexusTab({ t, lang, addToast, setActiveTab, guardGameRunning }) {
   const [state, setState] = useState({ loading: true });
   // Track mount status so the async validate() (which also fires from the
   // Retry button) never setStates after the tab unmounts. NexusTab is
@@ -638,5 +663,5 @@ export default function NexusTab({ t, lang, addToast, setActiveTab }) {
     );
   }
 
-  return <BrowseUI t={t} lang={lang} addToast={addToast} premiumName={state.name} isPremium={state.premium} noKey={!!state.noKey} goToSettings={() => setActiveTab('settings')} />;
+  return <BrowseUI t={t} lang={lang} addToast={addToast} premiumName={state.name} isPremium={state.premium} noKey={!!state.noKey} goToSettings={() => setActiveTab('settings')} guardGameRunning={guardGameRunning} />;
 }

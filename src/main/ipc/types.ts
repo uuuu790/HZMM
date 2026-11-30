@@ -309,10 +309,13 @@ export interface BackupInfo {
 
 /** What ue4ss:status reports. `version` 'manual' = installed from a local zip. */
 export interface Ue4ssStatus {
-  status: 'uninstalled' | 'installed' | 'update'
+  /** 'repair': UE4SS.dll is there but its Mods folder, or the shared Lua libraries in it, are gone. */
+  status: 'uninstalled' | 'installed' | 'update' | 'repair'
   version: string | null
   publishedAt?: string | null
   structure?: 'experimental' | 'legacy'
+  /** status 'repair': the Mods folder itself, or only Mods/shared. */
+  missing?: 'mods' | 'shared'
   latestVersion?: string
 }
 

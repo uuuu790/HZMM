@@ -1,0 +1,266 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { execFileSync } from 'child_process'
+import { path7za } from '7zip-bin'
+
+// Reports 7TF7-7TAT and VHXQ-VDQM (2026-11-29/30): UE4SS.dll was there but its
+// Mods folder was gone. HZMM now recreates Mods to install into, but the
+// shared Lua libraries most mods load (Mods/shared/UEHelpers ...) are gone
+// with it — so UE4SS shows as needing repair, and the repair (a reinstall)
+// keeps the player's mods, settings and Mods registry.
+
+const store = vi.hoisted(() => ({ data: {}, dir: '' }))
+vi.mock('../../src/main/services/config-store', () => ({
+  default: {
+    get: (k, d = null) => (Object.hasOwn(store.data, k) ? store.data[k] : d),
+    set: (k, v) => { store.data[k] = v },
+    remove: (k) => { delete store.data[k] },
+    getConfigDir: () => store.dir,
+  },
+}))
+vi.mock('electron', () => ({
+  ipcMain: { handle: () => {} },
+  dialog: {},
+  app: { isPackaged: false, getPath: () => os.tmpdir(), getVersion: () => '0.0.0-test' },
+  net: {},
+  shell: {},
+}))
+
+const { checkUe4ssStatus, deployZip } = await import('../../src/main/ipc/ue4ss')
+
+let root, game, win64
+
+function write(base, rel, content) {
+  const full = path.join(base, ...rel.split('/'))
+  fs.mkdirSync(path.dirname(full), { recursive: true })
+  fs.writeFileSync(full, content)
+}
+const read = (rel) => fs.readFileSync(path.join(win64, ...rel.split('/')), 'utf8')
+const exists = (rel) => fs.existsSync(path.join(win64, ...rel.split('/')))
+
+function makeZip(name, files) {
+  const src = path.join(root, `src-${name}`)
+  for (const [rel, content] of Object.entries(files)) write(src, rel, content)
+  const zip = path.join(root, `${name}.zip`)
+  execFileSync(path7za, ['a', '-tzip', zip, '*'], { cwd: src })
+  return zip
+}
+
+const STOCK_TXT = 'ConsoleEnablerMod : 1\nBPModLoaderMod : 1\n\n; Built-in keybinds, do not move up!\nKeybinds : 1\n'
+const STOCK_JSON = JSON.stringify([
+  { mod_name: 'ConsoleEnablerMod', mod_enabled: true },
+  { mod_name: 'BPModLoaderMod', mod_enabled: true },
+  { mod_name: 'Keybinds', mod_enabled: true },
+], null, 4)
+// An experimental-layout UE4SS release, shape for shape.
+const RELEASE = {
+  'dwmapi.dll': 'NEW-PROXY',
+  'ue4ss/UE4SS.dll': 'NEW-UE4SS',
+  'ue4ss/UE4SS-settings.ini': 'stock settings',
+  'ue4ss/Mods/shared/UEHelpers/UEHelpers.lua': 'helpers',
+  'ue4ss/Mods/BPModLoaderMod/Scripts/main.lua': 'stock bpml',
+  'ue4ss/Mods/Keybinds/Scripts/main.lua': 'stock keybinds',
+  'ue4ss/Mods/mods.txt': STOCK_TXT,
+  'ue4ss/Mods/mods.json': STOCK_JSON,
+}
+const PLAYER_TXT = 'ConsoleEnablerMod : 0\nMyMod : 1\n\n; Built-in keybinds, do not move up!\nKeybinds : 1\n'
+
+// The player's UE4SS in today's layout; `mods`: 'full', 'no-shared' or 'none'.
+function playerUe4ss(mods = 'full') {
+  write(win64, 'dwmapi.dll', 'OLD-PROXY')
+  write(win64, 'ue4ss/UE4SS.dll', 'OLD-UE4SS')
+  write(win64, 'ue4ss/UE4SS-settings.ini', 'player settings')
+  if (mods === 'none') return
+  write(win64, 'ue4ss/Mods/MyMod/Scripts/main.lua', 'my main')
+  write(win64, 'ue4ss/Mods/mods.txt', PLAYER_TXT)
+  write(win64, 'ue4ss/Mods/mods.json', JSON.stringify([
+    { mod_name: 'ConsoleEnablerMod', mod_enabled: false },
+    { mod_name: 'MyMod', mod_enabled: true },
+  ]))
+  if (mods === 'full') write(win64, 'ue4ss/Mods/shared/UEHelpers/UEHelpers.lua', 'helpers')
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'hzmm-ue4ss-repair-'))
+  game = path.join(root, 'HumanitZ')
+  win64 = path.join(game, 'HumanitZ', 'Binaries', 'Win64')
+  fs.mkdirSync(win64, { recursive: true })
+  store.dir = path.join(root, 'config')
+  fs.mkdirSync(store.dir, { recursive: true })
+  store.data = { gamePath: game, ue4ssVersion: 'experimental-latest' }
+})
+
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+describe('checkUe4ssStatus — a UE4SS that needs repair', () => {
+  it('its Mods folder gone', () => {
+    playerUe4ss('none')
+    expect(checkUe4ssStatus()).toMatchObject({ status: 'repair', missing: 'mods', structure: 'experimental' })
+  })
+
+  it('only Mods/shared gone', () => {
+    playerUe4ss('no-shared')
+    expect(checkUe4ssStatus()).toMatchObject({ status: 'repair', missing: 'shared' })
+  })
+
+  it('a complete install is installed', () => {
+    playerUe4ss('full')
+    expect(checkUe4ssStatus()).toMatchObject({ status: 'installed', structure: 'experimental' })
+  })
+
+  it('the flat layout is not offered a repair (a reinstall would move it to the other layout)', () => {
+    write(win64, 'UE4SS.dll', 'OLD-UE4SS')
+    write(win64, 'xinput1_3.dll', 'OLD-PROXY')
+    expect(checkUe4ssStatus()).toMatchObject({ status: 'installed', structure: 'legacy' })
+  })
+})
+
+describe('deployZip — the repair', () => {
+  it("brings back UE4SS's own mods and keeps the player's mods, settings and registry entries", async () => {
+    playerUe4ss('no-shared')
+    await deployZip(win64, makeZip('release', RELEASE))
+
+    expect(read('ue4ss/UE4SS.dll')).toBe('NEW-UE4SS')
+    expect(read('ue4ss/Mods/shared/UEHelpers/UEHelpers.lua')).toBe('helpers')
+    expect(read('ue4ss/Mods/MyMod/Scripts/main.lua')).toBe('my main')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+    expect(read('ue4ss/Mods/mods.txt')).toBe(
+      'ConsoleEnablerMod : 0\nBPModLoaderMod : 1\n\nMyMod : 1\n; Built-in keybinds, do not move up!\nKeybinds : 1\n')
+    expect(JSON.parse(read('ue4ss/Mods/mods.json'))).toEqual([
+      { mod_name: 'ConsoleEnablerMod', mod_enabled: false },
+      { mod_name: 'BPModLoaderMod', mod_enabled: true },
+      { mod_name: 'MyMod', mod_enabled: true },
+      { mod_name: 'Keybinds', mod_enabled: true },
+    ])
+    expect(checkUe4ssStatus().status).toBe('installed')
+  })
+
+  it('with the Mods folder gone, puts the release\'s Mods in place', async () => {
+    playerUe4ss('none')
+    await deployZip(win64, makeZip('release', RELEASE))
+
+    expect(read('ue4ss/Mods/mods.txt')).toBe(STOCK_TXT)
+    expect(exists('ue4ss/Mods/shared/UEHelpers/UEHelpers.lua')).toBe(true)
+    expect(checkUe4ssStatus().status).toBe('installed')
+  })
+
+  it("a deploy that fails partway leaves the player's registry as it was", async () => {
+    playerUe4ss('no-shared')
+    // A file where the release needs a folder: the extract fails after mods.txt landed.
+    write(win64, 'ue4ss/Mods/zz', 'a file in the way')
+    const broken = makeZip('broken', { ...RELEASE, 'ue4ss/Mods/zz/inner.txt': 'x' })
+    await expect(deployZip(win64, broken)).rejects.toThrow()
+
+    expect(read('ue4ss/Mods/mods.txt')).toBe(PLAYER_TXT)
+    expect(read('ue4ss/UE4SS.dll')).toBe('OLD-UE4SS')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+  })
+})
+
+// Review 2026-11-30 (Codex), findings 1 and 7.
+describe('deployZip — what the review found', () => {
+  it('a Mods folder spelled "mods" stays where it is, with every mod in it', async () => {
+    playerUe4ss('none')
+    write(win64, 'ue4ss/mods/MyMod/Scripts/main.lua', 'my main')
+    await deployZip(win64, makeZip('release', RELEASE))
+
+    expect(read('ue4ss/mods/MyMod/Scripts/main.lua')).toBe('my main')
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
+  })
+
+  it('a rename that fails partway puts back the files already moved', async () => {
+    playerUe4ss('no-shared')
+    const realRename = fs.renameSync
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (/UE4SS-settings\.ini$/i.test(String(from)) && String(to).includes('_hzmm_ue4ss_backup')) {
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      }
+      return realRename(from, to)
+    })
+    try {
+      await expect(deployZip(win64, makeZip('release', RELEASE))).rejects.toThrow('EBUSY')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(read('dwmapi.dll')).toBe('OLD-PROXY')
+    expect(read('ue4ss/UE4SS.dll')).toBe('OLD-UE4SS')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+  })
+
+  it('originals an earlier deploy left in its backup are put back, settings included', async () => {
+    playerUe4ss('no-shared')
+    fs.rmSync(path.join(win64, 'ue4ss', 'UE4SS-settings.ini'))
+    write(win64, '_hzmm_ue4ss_backup/ue4ss/UE4SS-settings.ini', 'player settings from before')
+    await deployZip(win64, makeZip('release', RELEASE))
+
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings from before')
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
+  })
+
+  it("a registry it can't read stops the deploy before anything changes", async () => {
+    playerUe4ss('no-shared')
+    const realRead = fs.readFileSync
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation((p, ...rest) => {
+      if (/mods\.txt$/i.test(String(p))) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      return realRead(p, ...rest)
+    })
+    try {
+      await expect(deployZip(win64, makeZip('release', RELEASE))).rejects.toThrow('EBUSY')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(read('ue4ss/UE4SS.dll')).toBe('OLD-UE4SS')
+    expect(read('ue4ss/Mods/mods.txt')).toBe(PLAYER_TXT)
+  })
+})
+
+// Review 2026-11-30, third pass (Codex), findings 1 and 2.
+describe('deployZip — third review', () => {
+  it("an interrupted repair's backup is merged back: the player's mods and settings return, nothing of it is deleted", async () => {
+    // Live: a release half-installed over the player's UE4SS. Backup: the player's originals.
+    write(win64, 'dwmapi.dll', 'NEW-PROXY')
+    write(win64, 'ue4ss/UE4SS.dll', 'NEW-UE4SS')
+    write(win64, 'ue4ss/UE4SS-settings.ini', 'stock settings')
+    write(win64, 'ue4ss/Mods/shared/UEHelpers/UEHelpers.lua', 'helpers')
+    write(win64, '_hzmm_ue4ss_backup/ue4ss/UE4SS.dll', 'OLD-UE4SS')
+    write(win64, '_hzmm_ue4ss_backup/ue4ss/UE4SS-settings.ini', 'player settings')
+    write(win64, '_hzmm_ue4ss_backup/ue4ss/mods/MyMod/Scripts/main.lua', 'my main')
+    await deployZip(win64, makeZip('release', RELEASE))
+
+    expect(read('ue4ss/Mods/MyMod/Scripts/main.lua')).toBe('my main')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+    // The settings file it replaced is kept in HZMM's folder (the deploy clears ue4ss/ but Mods).
+    const replacedDir = path.join(store.dir, 'ue4ss-settings-replaced')
+    expect(fs.readdirSync(replacedDir).map(f => fs.readFileSync(path.join(replacedDir, f), 'utf8'))).toEqual(['stock settings'])
+    const kept = fs.readdirSync(win64).filter(n => n.startsWith('_hzmm_ue4ss_backup-'))
+    expect(kept).toHaveLength(1)
+    expect(fs.readFileSync(path.join(win64, kept[0], 'ue4ss', 'UE4SS.dll'), 'utf8')).toBe('OLD-UE4SS')
+  })
+
+  it("a merged registry that can't be written keeps the player's beside it, and the next repair brings it back", async () => {
+    playerUe4ss('no-shared')
+    const realWrite = fs.writeFileSync
+    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation((p, ...rest) => {
+      if (/mods\.txt\.hzmm-tmp$/i.test(String(p))) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      return realWrite(p, ...rest)
+    })
+    let notKept
+    try {
+      notKept = await deployZip(win64, makeZip('release', RELEASE))
+    } finally {
+      spy.mockRestore()
+    }
+    expect(notKept).toHaveLength(1)
+    expect(notKept[0]).toMatch(/mods\.txt$/)
+    expect(read('ue4ss/Mods/mods.txt.hzmm-before')).toBe(PLAYER_TXT)
+
+    await expect(deployZip(win64, makeZip('release2', RELEASE))).resolves.toEqual([])
+    expect(read('ue4ss/Mods/mods.txt')).toContain('MyMod : 1')
+    expect(read('ue4ss/Mods/mods.txt')).toContain('ConsoleEnablerMod : 0')
+    expect(exists('ue4ss/Mods/mods.txt.hzmm-before')).toBe(false)
+  })
+})

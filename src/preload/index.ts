@@ -110,6 +110,11 @@ contextBridge.exposeInMainWorld('api', {
       const handler = (_: IpcRendererEvent, progress: IpcEventMap['ue4ss:progress']) => cb(progress)
       ipcRenderer.on('ue4ss:progress', handler)
       return () => ipcRenderer.removeListener('ue4ss:progress', handler)
+    },
+    onNeedsRepair: (cb) => {
+      const handler = (_: IpcRendererEvent, p: IpcEventMap['ue4ss:needs-repair']) => cb(p)
+      ipcRenderer.on('ue4ss:needs-repair', handler)
+      return () => ipcRenderer.removeListener('ue4ss:needs-repair', handler)
     }
   },
 
@@ -173,20 +178,25 @@ contextBridge.exposeInMainWorld('api', {
   nxm: {
     getStatus: () => invoke('nxm:get-status'),
     setEnabled: (enabled) => invoke('nxm:set-enabled', enabled),
+    answerGameRunning: (requestId, proceed) => invoke('nxm:answer-game-running', requestId, proceed),
+    pendingGameRunning: () => invoke('nxm:pending-game-running'),
     onEvent: (cb) => {
       const started = (_: IpcRendererEvent, p: IpcEventMap['nxm:install-started']) => cb({ type: 'started', ...p })
       const done = (_: IpcRendererEvent, p: IpcEventMap['nxm:install-done']) => cb({ type: 'done', ...p })
       const failed = (_: IpcRendererEvent, p: IpcEventMap['nxm:install-failed']) => cb({ type: 'failed', ...p })
       const wrongGame = (_: IpcRendererEvent, p: IpcEventMap['nxm:wrong-game']) => cb({ type: 'wrong-game', ...p })
+      const confirmGameRunning = (_: IpcRendererEvent, p: IpcEventMap['nxm:confirm-game-running']) => cb({ type: 'confirm-game-running', ...p })
       ipcRenderer.on('nxm:install-started', started)
       ipcRenderer.on('nxm:install-done', done)
       ipcRenderer.on('nxm:install-failed', failed)
       ipcRenderer.on('nxm:wrong-game', wrongGame)
+      ipcRenderer.on('nxm:confirm-game-running', confirmGameRunning)
       return () => {
         ipcRenderer.removeListener('nxm:install-started', started)
         ipcRenderer.removeListener('nxm:install-done', done)
         ipcRenderer.removeListener('nxm:install-failed', failed)
         ipcRenderer.removeListener('nxm:wrong-game', wrongGame)
+        ipcRenderer.removeListener('nxm:confirm-game-running', confirmGameRunning)
       }
     },
   },

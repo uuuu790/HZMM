@@ -120,4 +120,76 @@ function readUe4ssEnabledNames(ue4ssModsPath: string): Set<string> {
   return enabled
 }
 
-export { syncUe4ssModRegistry, removeFromUe4ssModRegistry, readUe4ssEnabledNames }
+// A UE4SS release carries a stock mods.txt / mods.json; installing it over the
+// player's would switch off every mod enabled only there. Merge instead: the
+// stock file's lines and order stay (UE4SS wants Keybinds last), an entry both
+// list takes the player's value, and the player's other entries go in before
+// Keybinds. Names match case-insensitively, as Windows folder names do.
+// An entry: a name, ':', a number, and whatever follows it — a trailing
+// "; comment" is allowed, as readUe4ssEnabledNames allows it.
+const TXT_ENTRY = /^\s*([^:;\r\n]+?)\s*:\s*(\d+)\b(.*)$/
+
+function mergeModsTxt(player: string, stock: string): string {
+  const eol = stock.includes('\r\n') ? '\r\n' : '\n'
+  // The player's line per name, as written. A name listed more than once
+  // keeps an enabled line if it has one — readUe4ssEnabledNames counts any
+  // "1" as enabled, and that is what the Library showed.
+  const playerEntries = new Map<string, { line: string; value: string; rest: string }>()
+  for (const line of player.split(/\r?\n/)) {
+    const m = line.match(TXT_ENTRY)
+    if (!m) continue
+    const key = m[1].toLowerCase()
+    const prev = playerEntries.get(key)
+    if (!prev || (prev.value !== '1' && m[2] === '1')) playerEntries.set(key, { line, value: m[2], rest: m[3] })
+  }
+  const inStock = new Set<string>()
+  const lines = stock.split(/\r?\n/).map((line) => {
+    const m = line.match(TXT_ENTRY)
+    if (!m) return line
+    inStock.add(m[1].toLowerCase())
+    const mine = playerEntries.get(m[1].toLowerCase())
+    // The stock spelling (the folder the release ships), the player's value and
+    // comment — on every line the stock file has for that name, so a repeated
+    // stock line can't switch back on a mod the player switched off.
+    return mine ? `${m[1]} : ${mine.value}${mine.rest || m[3]}` : line
+  })
+  const extra = [...playerEntries].filter(([key]) => !inStock.has(key)).map(([, e]) => e.line)
+  if (extra.length === 0) return lines.join(eol)
+  // Before the keybinds comment, or else the Keybinds entry, or else after the last line with text.
+  let at = lines.findIndex(l => /^\s*;.*keybinds/i.test(l))
+  if (at < 0) at = lines.findIndex(l => /^\s*keybinds\s*:/i.test(l))
+  if (at < 0) {
+    at = lines.length
+    while (at > 0 && lines[at - 1].trim() === '') at--
+  }
+  lines.splice(at, 0, ...extra)
+  return lines.join(eol)
+}
+
+function mergeModsJson(player: string, stock: string): string {
+  let mine: unknown
+  let theirs: unknown
+  try { theirs = JSON.parse(stock) } catch { return player }
+  try { mine = JSON.parse(player) } catch { return stock }
+  if (!Array.isArray(theirs)) return player
+  if (!Array.isArray(mine)) return stock
+  const isEntry = (e: unknown): e is Ue4ssModsJsonEntry =>
+    !!e && typeof e === 'object' && typeof (e as Ue4ssModsJsonEntry).mod_name === 'string'
+  const mineByName = new Map<string, Ue4ssModsJsonEntry>()
+  for (const e of mine) if (isEntry(e) && !mineByName.has(e.mod_name.toLowerCase())) mineByName.set(e.mod_name.toLowerCase(), e)
+  const inStock = new Set<string>()
+  const out: unknown[] = theirs.map((e) => {
+    if (!isEntry(e)) return e
+    inStock.add(e.mod_name.toLowerCase())
+    const m = mineByName.get(e.mod_name.toLowerCase())
+    return m && typeof m.mod_enabled === 'boolean' ? { ...e, mod_enabled: m.mod_enabled } : e
+  })
+  const extra = [...mineByName].filter(([key]) => !inStock.has(key)).map(([, e]) => e)
+  if (extra.length > 0) {
+    const keybinds = out.findIndex(e => isEntry(e) && e.mod_name.toLowerCase() === 'keybinds')
+    out.splice(keybinds >= 0 ? keybinds : out.length, 0, ...extra)
+  }
+  return JSON.stringify(out, null, 4)
+}
+
+export { syncUe4ssModRegistry, removeFromUe4ssModRegistry, readUe4ssEnabledNames, mergeModsTxt, mergeModsJson }

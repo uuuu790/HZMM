@@ -8,6 +8,7 @@ import path from 'path'
 import type { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { isPathWithin } from './path-safety'
+import { BUILTIN_MODS } from '../ipc/constants'
 import type { LocalModRef } from '../ipc/types'
 
 // In a packaged app the 7za binary lives inside app.asar, which the OS cannot
@@ -138,6 +139,8 @@ export interface ArchiveAnalysis {
   dllFiles: string[]
   mods: ArchiveMod[]
   readmeFiles: string[]
+  /** Entries of a UE4SS the archive bundles beside its mod (see findBundledUe4ssEntries). */
+  bundledUe4ssEntries: string[]
   /** Added by an analyzeOnly extract. */
   entryNames?: string[]
 }
@@ -147,37 +150,101 @@ export type ArchiveFormat = 'zip' | 'rar' | '7z' | 'unknown'
 /** Download progress: a percentage, or -1 once when the total size is unknown. */
 export type ProgressCallback = (percent: number) => void
 
+// UE4SS's own pieces, which some mod archives bundle ("manual install" packs
+// ship a whole UE4SS next to the mod): the loader dlls, and the default mods
+// every UE4SS release carries in its Mods folder (the ones the Library hides).
+const UE4SS_PROXY_DLLS = ['dwmapi.dll', 'xinput1_3.dll', 'd3d11.dll', 'dsound.dll']
+const UE4SS_LOADER_DLLS = ['ue4ss.dll', ...UE4SS_PROXY_DLLS]
+const UE4SS_DEFAULT_MODS: ReadonlySet<string> = new Set([...BUILTIN_MODS].map(n => n.toLowerCase()))
+// What UE4SS keeps beside UE4SS.dll in its flat (pre-ue4ss/ folder) layout.
+const UE4SS_FLAT_CORE_FILES = new Set(['ue4ss.dll', 'ue4ss-settings.ini', 'ue4ss.pdb', 'license', 'license.txt', 'ue4ss.log'])
+
+const posixDir = (p: string): string => {
+  const d = path.posix.dirname(p)
+  return d === '.' ? '' : d
+}
+
+// An entry name without leading "./" segments, for comparing layouts: some
+// tools store "./UE4SS.dll", which extracts to the same place as "UE4SS.dll".
+const canonEntry = (p: string): string => p.replace(/^(?:\.\/)+/, '')
+
+const GAME_LAYOUT = /^HumanitZ\/(Content|Binaries)\//i
+
+// Whether `entry` is part of the UE4SS whose UE4SS.dll sits in `coreDir`.
+function belongsToBundledUe4ss(entry: string, coreDir: string): boolean {
+  const e = entry.toLowerCase()
+  const core = coreDir.toLowerCase()
+  const subfolderLayout = path.posix.basename(core) === 'ue4ss'
+  // The proxy dll sits beside the ue4ss/ folder, or beside UE4SS.dll when flat.
+  const proxyDir = subfolderLayout ? posixDir(core) : core
+  if (UE4SS_PROXY_DLLS.includes(path.posix.basename(e)) && posixDir(e) === proxyDir) return true
+  const prefix = core ? `${core}/` : ''
+  if (!e.startsWith(prefix)) return false
+  const rest = e.slice(prefix.length).split('/')
+  if (rest[0] === 'mods') {
+    if (rest.length === 2) return true // Mods/mods.txt, Mods/mods.json
+    return UE4SS_DEFAULT_MODS.has(rest[1]) // Mods/BPModLoaderMod/...; other folders are the archive's mods
+  }
+  if (subfolderLayout) return true // ue4ss/ holds nothing but UE4SS
+  return rest.length === 1 ? UE4SS_FLAT_CORE_FILES.has(rest[0]) : rest[0] === 'ue4ss_sdk_backends'
+}
+
+/**
+ * Files of a UE4SS that an archive bundles beside its mod: the core (the whole
+ * ue4ss/ folder, or UE4SS's own files when flat), the proxy dll that loads it,
+ * the Mods registry (mods.txt / mods.json) and UE4SS's default mods. The
+ * archive's own mods are never listed, even when packed inside the bundled
+ * Mods folder. Directory entries are skipped: a folder may hold both.
+ */
+function findBundledUe4ssEntries(entryNames: string[]): string[] {
+  const coreDirs = entryNames
+    .map(canonEntry)
+    .filter(n => path.posix.basename(n).toLowerCase() === 'ue4ss.dll')
+    .map(posixDir)
+  if (coreDirs.length === 0) return []
+  return entryNames.filter(n => !n.endsWith('/') && coreDirs.some(core => belongsToBundledUe4ss(canonEntry(n), core)))
+}
+
 // 分析壓縮檔內部結構，判斷 mod 類型與安裝方式
 function analyzeArchiveStructure(entryNames: string[]): ArchiveAnalysis {
+  // A bundled UE4SS is not the archive's mod: its files would otherwise turn
+  // into "mods" named after their folders (Win64, ue4ss, UE4SS_v3.0.1-...) and
+  // its default mods would replace the player's own.
+  const bundledUe4ssEntries = findBundledUe4ssEntries(entryNames)
+  const bundled = new Set(bundledUe4ssEntries)
+  const own = bundled.size ? entryNames.filter(n => !bundled.has(n)) : entryNames
   // Case-insensitive extension matching: an archive whose only payload is
   // `Mod.PAK` (uppercase) must still be recognized as pak-only, else it falls
   // through to 'complex' and the whole archive is dumped into the game root.
-  const pakFiles = entryNames.filter(n => /\.(pak|ucas|utoc)$/i.test(n))
-  const luaFiles = entryNames.filter(n => /\.lua$/i.test(n))
-  const dllFiles = entryNames.filter(n => /\.dll$/i.test(n))
-  const hasEnabledTxt = entryNames.some(n => path.basename(n).toLowerCase() === 'enabled.txt')
+  const pakFiles = own.filter(n => /\.(pak|ucas|utoc)$/i.test(n))
+  const luaFiles = own.filter(n => /\.lua$/i.test(n))
+  // A loader dll (UE4SS.dll, dwmapi.dll ...) is never a mod, bundled or stray;
+  // nor, in the game layout, is a dll outside a Mods folder (a helper the pack
+  // puts beside the game exe) — it would make a "mod" named Win64.
+  const dllFiles = own.filter(n => /\.dll$/i.test(n)
+    && !UE4SS_LOADER_DLLS.includes(path.basename(n).toLowerCase())
+    && !(GAME_LAYOUT.test(canonEntry(n)) && !/\/mods\/[^/]+\//i.test(canonEntry(n))))
+  const hasEnabledTxt = own.some(n => path.basename(n).toLowerCase() === 'enabled.txt')
   const hasModManifest = entryNames.some(n => path.basename(n).toLowerCase() === 'modmanifest.json')
-
-  // 偵測是否有遊戲目錄結構（如 HumanitZ/Content/Paks/ 或 HumanitZ/Binaries/）
-  const hasGameStructure = entryNames.some(n =>
-    n.match(/^HumanitZ\/(Content|Binaries)\//i)
-  )
 
   // UE4SS mod 偵測：
   // 1. 有 enabled.txt + lua 腳本
   // 2. 有 Scripts/main.lua 或 main.lua 結構（常見 UE4SS mod 不附 enabled.txt）
-  // 3. 有 dll 但無 pak（UE4SS C++ mod）
-  const hasScriptsMain = entryNames.some(n => n.replace(/\\/g, '/').match(/Scripts\/main\.lua$/i))
-  const hasMainLua = entryNames.some(n => path.basename(n) === 'main.lua')
+  // 3. 有 C++ mod 入口 <Mod>/dlls/main.dll（不論有沒有附 pak）
+  // 4. 有 dll 但無 pak（UE4SS C++ mod）
+  const hasScriptsMain = own.some(n => n.replace(/\\/g, '/').match(/Scripts\/main\.lua$/i))
+  const hasMainLua = own.some(n => path.basename(n) === 'main.lua')
+  const hasCppEntry = dllFiles.some(n => /(^|\/)dlls\/main\.dll$/i.test(canonEntry(n)))
   const isUe4ssMod =
     (luaFiles.length > 0 && hasEnabledTxt) ||
     hasScriptsMain ||
     (hasMainLua && luaFiles.length > 0) ||
+    hasCppEntry ||
     (dllFiles.length > 0 && pakFiles.length === 0 && luaFiles.length === 0)
 
-  // Find readme files in the archive
+  // Find readme files in the archive (not UE4SS's own, when it is bundled)
   const readmeNames = new Set(['readme.md', 'readme.txt', 'readme', 'description.txt', 'info.txt'])
-  const readmeFiles = entryNames.filter(n => readmeNames.has(path.basename(n).toLowerCase()))
+  const readmeFiles = own.filter(n => readmeNames.has(path.basename(n).toLowerCase()))
 
   // Build mod summary list for preview display
   const mods: ArchiveMod[] = []
@@ -210,26 +277,41 @@ function analyzeArchiveStructure(entryNames: string[]): ArchiveAnalysis {
     mods.push({ name: folder, modType: 'UE4SS' })
   }
 
+  // 偵測是否有遊戲目錄結構（如 HumanitZ/Content/Paks/ 或 HumanitZ/Binaries/）。
+  // Judged by the archive's own files: a bundled UE4SS packed in game layout
+  // says nothing about where a loose pak beside it goes. An archive with no mod
+  // of its own (UE4SS alone) is judged as a whole. Folders don't count — rar
+  // lists them without the trailing slash zip and 7z give them, so a folder is
+  // any entry other entries sit under.
+  const parents = new Set<string>()
+  for (const n of entryNames) {
+    const parts = canonEntry(n).split('/')
+    for (let i = 1; i < parts.length; i++) parents.add(parts.slice(0, i).join('/').toLowerCase())
+  }
+  const isFileEntry = (n: string): boolean => !n.endsWith('/') && !parents.has(canonEntry(n).toLowerCase())
+  const hasGameStructure = (mods.length > 0 ? own : entryNames)
+    .some(n => isFileEntry(n) && GAME_LAYOUT.test(canonEntry(n)))
+
   // 混合型：同時有 PAK + UE4SS
   if (isUe4ssMod && pakFiles.length > 0) {
-    return { type: 'hybrid', hasGameStructure, pakFiles, luaFiles, dllFiles, mods, readmeFiles }
+    return { type: 'hybrid', hasGameStructure, pakFiles, luaFiles, dllFiles, mods, readmeFiles, bundledUe4ssEntries }
   }
 
   // UE4SS 優先：即使包在遊戲目錄結構裡，有 UE4SS 特徵就判定為 UE4SS mod
   if (isUe4ssMod) {
-    return { type: 'ue4ss-mod', hasGameStructure, pakFiles, luaFiles, dllFiles, mods, readmeFiles }
+    return { type: 'ue4ss-mod', hasGameStructure, pakFiles, luaFiles, dllFiles, mods, readmeFiles, bundledUe4ssEntries }
   }
 
   if (hasGameStructure) {
-    return { type: 'game-structure', pakFiles, luaFiles, dllFiles, mods, readmeFiles }
+    return { type: 'game-structure', pakFiles, luaFiles, dllFiles, mods, readmeFiles, bundledUe4ssEntries }
   }
 
   if (pakFiles.length > 0 && !luaFiles.length && !dllFiles.length && !hasModManifest) {
-    return { type: 'pak-only', pakFiles, luaFiles, dllFiles, mods, readmeFiles }
+    return { type: 'pak-only', pakFiles, luaFiles, dllFiles, mods, readmeFiles, bundledUe4ssEntries }
   }
 
   // 複合型 mod（含 dll/manifest 等）
-  return { type: 'complex', pakFiles, luaFiles, dllFiles, mods, readmeFiles }
+  return { type: 'complex', pakFiles, luaFiles, dllFiles, mods, readmeFiles, bundledUe4ssEntries }
 }
 
 // Sniff the real archive format from magic bytes. A downloaded file's
@@ -746,6 +828,7 @@ export {
   isHostAllowed,
   analyzeArchiveStructure,
   buildEntryNameMap,
+  canonEntry,
   isSafePath,
   validateEntries,
   validateArchiveLimits,
