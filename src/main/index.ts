@@ -11,7 +11,7 @@ import { registerUe4ssIpc } from './ipc/ue4ss'
 import { registerGameIpc, startGameRunningPolling } from './ipc/game'
 import { registerSettingsIpc } from './ipc/settings'
 import { registerLocaleIpc, currentLocale, onLocaleChange } from './ipc/locale'
-import { registerAppUpdateIpc, resolvePortableExePath } from './ipc/app-update'
+import { registerAppUpdateIpc, resolvePortableExePath, noteUpdateFailedLaunch, cleanupUpdaterLeftovers } from './ipc/app-update'
 import { registerConflictsIpc } from './ipc/conflicts'
 import { registerNexusIpc } from './ipc/nexus'
 import { registerSteamWorkshopIpc } from './ipc/steam-workshop-ipc'
@@ -352,6 +352,21 @@ if (!gotSingleInstanceLock) {
     // (only matters in dev — packaged builds are handled by electron-builder)
     app.setAppUserModelId('com.hzmm.mod-manager')
     app.setName('HZMM Manager')
+
+    // updater.bat started this version again, or left its failure record,
+    // because it couldn't replace the exe: log it, and keep the message for
+    // the renderer to show. Then clear what earlier update attempts left
+    // behind. Neither may keep the app from starting.
+    try {
+      noteUpdateFailedLaunch(process.argv, configStore.getConfigDir())
+    } catch (err) {
+      logger.warn(`Checking for a failed update failed: ${(err as Error).message}`)
+    }
+    try {
+      cleanupUpdaterLeftovers(configStore.getConfigDir(), launchExePath())
+    } catch (err) {
+      logger.warn(`Clearing updater leftovers failed: ${(err as Error).message}`)
+    }
 
     // Re-point the login item at the current exe (it may have moved since the
     // user turned it on). Builds before the stored choice: an entry matching

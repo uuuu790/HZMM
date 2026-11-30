@@ -257,6 +257,8 @@ export interface IpcInvokeMap {
   /** Main ignores both arguments and re-fetches the canonical release. */
   'app-update:download': (url?: string | null, expectedHash?: string | null) => { filePath: string }
   'app-update:install': () => void
+  /** Why the last update didn't install (updater.bat reopened this version), once; null otherwise. */
+  'app-update:take-install-failure': () => string | null
 
   // conflicts / logger / locale
   'conflicts:scan': () => PakConflict[]
@@ -411,6 +413,7 @@ export interface HzmmApi {
     getVersion: InvokeMethod<'app-update:get-version'>
     download: InvokeMethod<'app-update:download'>
     install: InvokeMethod<'app-update:install'>
+    takeInstallFailure: InvokeMethod<'app-update:take-install-failure'>
     onProgress: Subscribe<IpcEventMap['app-update:progress']>
     onInstallFailed: Subscribe<IpcEventMap['app-update:install-failed']>
   }

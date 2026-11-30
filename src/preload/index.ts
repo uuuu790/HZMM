@@ -212,6 +212,7 @@ contextBridge.exposeInMainWorld('api', {
     getVersion: () => invoke('app-update:get-version'),
     download: (url, expectedHash) => invoke('app-update:download', url, expectedHash),
     install: () => invoke('app-update:install'),
+    takeInstallFailure: () => invoke('app-update:take-install-failure'),
     onProgress: (cb) => {
       const handler = (_: IpcRendererEvent, progress: IpcEventMap['app-update:progress']) => cb(progress)
       ipcRenderer.on('app-update:progress', handler)

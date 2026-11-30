@@ -1,6 +1,26 @@
 import { reportToastOptions } from './report-bridge';
 
-// Errors a player can act on, from their raw text to a plain sentence:
+// HZMM's own update (main/ipc/app-update.ts):
+// - UPDATE_EXE_NOT_WRITABLE: the program file can't be made writable, so the
+//   update never started.
+// - UPDATE_COPY_FAILED: updater.bat couldn't replace the program file and
+//   started the version the player had again.
+const UPDATE_ERRORS = [
+  {
+    test: /\bUPDATE_EXE_NOT_WRITABLE\b/,
+    key: 'errorUpdateNotWritable',
+    fallback: 'HZMM can\'t overwrite its own program file, so the new version wasn\'t installed. Download the new version yourself and use that file instead.',
+  },
+  {
+    test: /\bUPDATE_COPY_FAILED\b/,
+    key: 'errorUpdateCopyFailed',
+    fallback: 'The new version wasn\'t installed, so this is still the version you had. Try the update again; if it fails again, download the new version yourself.',
+  },
+];
+
+// Errors a player can act on, from their raw text to a plain sentence. The
+// first match wins, so the update codes come first: their raw text may also
+// carry an EBUSY that isn't about a mod file.
 // - Node's "EBUSY: resource busy or locked" is a Windows sharing violation:
 //   the game (it keeps every pak it mounted open while it runs) or another
 //   program has the file open.
@@ -8,6 +28,7 @@ import { reportToastOptions } from './report-bridge';
 // - "UE4SS Mods folder not found": the mod needs UE4SS, which isn't installed.
 // - INSTALL_INCOMPLETE: the archive's layout was misread; the old version is back.
 const PLAIN_ERRORS = [
+  ...UPDATE_ERRORS,
   {
     test: /\bEBUSY\b|resource busy or locked/i,
     key: 'errorFileInUse',
@@ -37,16 +58,29 @@ const PLAIN_ERRORS = [
   },
 ];
 
+const rawText = (err) => (typeof err === 'string' ? err : (err?.message || String(err ?? '')));
+
+function plainText(list, t, err) {
+  const text = rawText(err);
+  const plain = list.find(p => p.test.test(text));
+  return plain ? (t[plain.key] || plain.fallback) : text;
+}
+
 /** The error the way a player should read it. */
 export function friendlyErrorText(t, err) {
-  const text = typeof err === 'string' ? err : (err?.message || String(err ?? ''));
-  const plain = PLAIN_ERRORS.find(p => p.test.test(text));
-  return plain ? (t[plain.key] || plain.fallback) : text;
+  return plainText(PLAIN_ERRORS, t, err);
+}
+
+/** The same for HZMM's own update, which only rewords its two update codes:
+ *  any other error (an EBUSY while hashing the download, say) is not about a
+ *  mod file, so it stays as it is. */
+export function friendlyUpdateErrorText(t, err) {
+  return plainText(UPDATE_ERRORS, t, err);
 }
 
 /** A failed install / update toast with "Report this problem": the toast shows
  *  the readable error, the report keeps the raw one. */
 export function showErrorToast(addToast, t, prefix, err) {
-  const raw = typeof err === 'string' ? err : (err?.message || String(err ?? ''));
+  const raw = rawText(err);
   addToast(`${prefix}: ${friendlyErrorText(t, raw)}`, 'error', reportToastOptions(t, `${prefix}: ${raw}`));
 }

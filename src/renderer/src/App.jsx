@@ -40,7 +40,7 @@ import { useTheme } from './hooks/useTheme';
 import { useModHandlers } from './hooks/useModHandlers';
 import { useBackupHandlers } from './hooks/useBackupHandlers';
 import { useProfileHandlers } from './hooks/useProfileHandlers';
-import { useUpdateHandlers } from './hooks/useUpdateHandlers';
+import { useUpdateHandlers, useUpdateFailureNotice } from './hooks/useUpdateHandlers';
 import { useAppInit } from './hooks/useAppInit';
 import { useUpdateChecker } from './hooks/useUpdateChecker';
 import { useNxm } from './hooks/useNxm';
@@ -188,6 +188,11 @@ export default function App() {
     handleCheckUpdate, handleDownloadUpdate, handleInstallUpdate,
     initVersion,
   } = useUpdateHandlers();
+
+  // True once the splash is gone (set by init below): startup notices wait for
+  // it so they show on the interface, in the player's language.
+  const [splashGone, setSplashGone] = useState(false);
+  useUpdateFailureNotice({ ready: splashGone, addToast, t });
 
   const [isGameRunningProxy, setIsGameRunningProxy] = useState(false);
 
@@ -427,12 +432,15 @@ export default function App() {
               setTimeout(() => {
                 document.documentElement.classList.remove('splash-handoff');
                 splash.remove();
+                setSplashGone(true);
               }, 720);
             });
           } else {
             splash.classList.add('exit');
-            setTimeout(() => splash.remove(), 650);
+            setTimeout(() => { splash.remove(); setSplashGone(true); }, 650);
           }
+        } else {
+          setSplashGone(true);
         }
       }
     }
