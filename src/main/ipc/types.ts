@@ -287,6 +287,7 @@ export interface Ue4ssModsJsonEntry {
 // ---------------------------------------------------------------------------
 
 export interface SaveFileInfo {
+  /** The file's path from the save folder, '/' between segments: `Save_w.sav`, or `w/Save_w.sav` inside the world's own folder. */
   filename: string
   size: number
 }

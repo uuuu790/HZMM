@@ -373,6 +373,10 @@ function SettingsTab({
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
+                        {/* Made by HZMM itself: before a profile is applied, or before a restore. */}
+                        {backup.auto && (
+                          <span className="px-1.5 text-[10px] font-bold rounded-full text-slate-500 dark:text-slate-400 bg-slate-200/70 dark:bg-slate-700/60">{t.backupAuto || 'Auto'}</span>
+                        )}
                         <span className="text-[10px] text-slate-400 dark:text-slate-500">{dateStr}</span>
                         {totalSize > 0 && (
                           <>

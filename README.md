@@ -88,7 +88,7 @@ A single, polished desktop app — no command line, no guesswork.
 - **Game running alert** — Warns you before modifying files while the game is running
 
 ### 💾 Backup & Update
-- **World save backup** — Back up world saves with a mod snapshot, restore anytime
+- **World save backup** — Back up world saves and restore them anytime
 - **Auto-update** — Checks GitHub for new releases, then downloads and replaces in place
 - **Startup update pill** — Non-intrusive update notice on launch; opt-in "skip install preview" for fast updates
 
