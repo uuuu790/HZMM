@@ -216,8 +216,11 @@ type StartFailure = Error & { spawnFailed?: boolean }
 function waitForWorker(child: ChildProcess, readyPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false
+    // One last look at the limit: a report written since the last poll counts.
     const deadline = setTimeout(
-      () => settle(new Error(`UPDATE_START_FAILED: updater.bat did not report within ${HANDOFF_TIMEOUT_MS / 1000} s (timed out)`)),
+      () => settle(fs.existsSync(readyPath)
+        ? null
+        : new Error(`UPDATE_START_FAILED: updater.bat did not report within ${HANDOFF_TIMEOUT_MS / 1000} s (timed out)`)),
       HANDOFF_TIMEOUT_MS
     )
     const poll = setInterval(() => { if (fs.existsSync(readyPath)) settle(null) }, READY_POLL_MS)
@@ -259,8 +262,9 @@ export async function startUpdater(opts: {
   newExePath: string // the verified download
   currentExePath: string // the exe to replace
   workDir: string // where the batch and its small files go (HZMM's config folder)
+  expectedHash: string // the download's SHA-256 as computeFileHash gives it: the staged copy must have it too
 }): Promise<UpdaterAttempt> {
-  const { newExePath, currentExePath, workDir } = opts
+  const { newExePath, currentExePath, workDir, expectedHash } = opts
   const id = crypto.randomBytes(8).toString('hex')
   const files: AttemptFiles = {
     batPath: path.join(workDir, `updater-${id}.bat`),
@@ -277,11 +281,16 @@ export async function startUpdater(opts: {
   // The new version goes beside the exe now, while the app can still say why
   // it can't: a folder that takes no new file shows here, not after the app
   // has quit. The copy keeps the download's modified time; stamp it with now
-  // so the startup cleanup sees how old this attempt really is.
+  // so the startup cleanup sees how old this attempt really is. It is this
+  // copy, not the download, that becomes the exe: it has to be the same bytes
+  // that were verified.
   try {
     await fs.promises.copyFile(newExePath, files.stagedPath)
     const now = new Date()
     await fs.promises.utimes(files.stagedPath, now, now).catch(() => { /* the cleanup just sees it older */ })
+    if ((await computeFileHash(files.stagedPath)) !== expectedHash) {
+      throw new Error('the copy does not match the verified download')
+    }
   } catch (err) {
     removeQuietly(files.stagedPath)
     throw new Error(`UPDATE_EXE_NOT_WRITABLE: Cannot place the new version beside the current executable: ${(err as Error).message}`)
@@ -334,17 +343,33 @@ export async function startUpdater(opts: {
 // The failure updater.bat reported (UPDATE_FAILED_FLAG or its failure record),
 // until the renderer takes it (once).
 let pendingInstallFailure: string | null = null
+// The modified time of a failure record that could not be removed. Stored in
+// the config only when the renderer takes the notice: stored at startup, a
+// start that ended before the notice showed would have used the notice up.
+let unremovedRecordAt = 0
 
 /** At startup: the flag, or updater.bat's failure record in workDir, means the last update didn't install. */
 export function noteUpdateFailedLaunch(argv: readonly string[], workDir: string): void {
   const recordPath = path.join(workDir, UPDATE_FAILED_FILE)
   const flagged = argv.includes(UPDATE_FAILED_FLAG)
-  const recorded = fs.existsSync(recordPath)
-  if (!flagged && !recorded) return
-  const how = [flagged && 'started with the failure flag', recorded && 'its failure record found'].filter(Boolean).join(', ')
-  logger.error(`Update was not installed: updater.bat could not replace the program file (${how})`)
-  pendingInstallFailure = 'UPDATE_COPY_FAILED: updater.bat could not replace the program file, so this is still the previous version'
-  if (recorded) removeQuietly(recordPath)
+  unremovedRecordAt = 0
+  // The record is a file updater.bat wrote; anything else of that name is not one.
+  let recordedAt = 0
+  try {
+    const stat = fs.statSync(recordPath)
+    if (stat.isFile()) recordedAt = stat.mtimeMs
+  } catch { /* no record */ }
+  // A record the player has been told about but that could not be removed: not again.
+  const noted = recordedAt > 0 && configStore.get('updateFailureNotedAt', 0) === recordedAt
+  const recorded = recordedAt > 0 && !noted
+  if (flagged || recorded) {
+    const how = [flagged && 'started with the failure flag', recorded && 'its failure record found'].filter(Boolean).join(', ')
+    logger.error(`Update was not installed: updater.bat could not replace the program file (${how})`)
+    pendingInstallFailure = 'UPDATE_COPY_FAILED: updater.bat could not replace the program file, so this is still the previous version'
+  }
+  if (recordedAt === 0) return
+  removeQuietly(recordPath)
+  if (!noted && fs.existsSync(recordPath)) unremovedRecordAt = recordedAt
 }
 
 /** At startup: removes what earlier update attempts left behind, once it is over 10 minutes old. Never throws. */
@@ -361,12 +386,15 @@ export function cleanupUpdaterLeftovers(workDir: string, currentExePath: string)
       } catch { /* gone or locked: next time */ }
     }
   }
+  // Only names this app makes: an attempt id is 16 hex digits (startUpdater).
   // Each attempt's batch, go and ready files, and the fixed-name batch earlier versions used
-  sweep(workDir, (n) => /^updater-.+\.(bat|go|ready)$/.test(n) || n === 'updater.bat')
+  sweep(workDir, (n) => /^updater-[0-9a-f]{16}\.(bat|go|ready)$/.test(n) || n === 'updater.bat')
   // Copies staged beside the exe: <exe name>.<id>.hzmm-new
   const exeName = path.basename(currentExePath).toLowerCase()
+  const stagedSuffix = '.hzmm-new'
   sweep(path.dirname(currentExePath), (n) =>
-    n.startsWith(`${exeName}.`) && n.endsWith('.hzmm-new') && n.length > `${exeName}..hzmm-new`.length)
+    n.startsWith(`${exeName}.`) && n.endsWith(stagedSuffix) &&
+    /^[0-9a-f]{16}$/.test(n.slice(exeName.length + 1, n.length - stagedSuffix.length)))
 }
 
 function registerAppUpdateIpc(mainWindow: BrowserWindow | null | undefined): void {
@@ -416,6 +444,10 @@ function registerAppUpdateIpc(mainWindow: BrowserWindow | null | undefined): voi
   ipcMain.handle('app-update:take-install-failure', () => {
     const message = pendingInstallFailure
     pendingInstallFailure = null
+    if (message && unremovedRecordAt > 0) {
+      try { configStore.set('updateFailureNotedAt', unremovedRecordAt) } catch { /* then the player is told again next time */ }
+    }
+    unremovedRecordAt = 0
     return message
   })
 
@@ -471,7 +503,7 @@ function registerAppUpdateIpc(mainWindow: BrowserWindow | null | undefined): voi
       // would die with the app, and the update with it. A failed start rejects
       // (UPDATE_EXE_NOT_WRITABLE / UPDATE_START_FAILED) and the app stays
       // open, the guard reset by the catch below.
-      const attempt = await startUpdater({ newExePath, currentExePath, workDir })
+      const attempt = await startUpdater({ newExePath, currentExePath, workDir, expectedHash: verified.hash })
       logger.info(`Update script created: ${attempt.batPath}`)
       logger.info(`Replacing: ${currentExePath}`)
       logger.info('Update script handed over; quitting')

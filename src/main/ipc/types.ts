@@ -124,6 +124,8 @@ export interface ConfigSchema {
   darkMode: boolean
   skipInstallPreview: boolean
   windowState: unknown
+  /** Modified time of an update-failed.txt the player was told about but that could not be deleted. */
+  updateFailureNotedAt: number
 }
 
 export type ConfigKey = keyof ConfigSchema

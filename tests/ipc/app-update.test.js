@@ -9,11 +9,15 @@ import path from 'path'
 // hears when any of it goes wrong. The batch is only ever read here, never
 // run (spawn is mocked throughout).
 
-const store = vi.hoisted(() => ({ dir: '' }))
+// values: what the app has stored; failSet: config.json cannot be written.
+const store = vi.hoisted(() => ({ dir: '', values: new Map(), failSet: false }))
 vi.mock('../../src/main/services/config-store', () => ({
   default: {
-    get: (k, d = null) => d,
-    set: () => {},
+    get: (k, d = null) => (store.values.has(k) ? store.values.get(k) : d),
+    set: (k, v) => {
+      if (store.failSet) throw new Error('EPERM: operation not permitted, rename config.json')
+      store.values.set(k, v)
+    },
     getConfigDir: () => store.dir,
   },
 }))
@@ -29,12 +33,20 @@ vi.mock('../../src/main/services/logger', () => ({
   },
 }))
 
-// The downloaded update, as app-updater verified it at download time.
-const verified = vi.hoisted(() => ({ record: null, hash: 'hash-of-download' }))
+// The downloaded update, as app-updater verified it at download time. hash is
+// what every file hashes to; stagedHash, when set, what a copy staged beside
+// the exe (*.hzmm-new) hashes to instead, or stagedHashError what reading it
+// back fails with. hashed lists the files hashed.
+const verified = vi.hoisted(() => ({ record: null, hash: 'hash-of-download', stagedHash: null, stagedHashError: null, hashed: [] }))
 vi.mock('../../src/main/services/app-updater', () => ({
   checkForUpdate: async () => ({ hasUpdate: false }),
   downloadUpdate: async () => '',
-  computeFileHash: async () => verified.hash,
+  computeFileHash: async (p) => {
+    verified.hashed.push(String(p))
+    if (!String(p).endsWith('.hzmm-new')) return verified.hash
+    if (verified.stagedHashError) throw verified.stagedHashError
+    return verified.stagedHash ?? verified.hash
+  },
   getVerifiedUpdate: () => verified.record,
 }))
 
@@ -576,6 +588,7 @@ function recordRemovals() {
 
 describe('startUpdater', () => {
   const SYSROOT = 'D:\\test\\Windows'
+  const HASH = 'hash-of-download'
   const savedSystemRoot = process.env.SystemRoot
   let root, workDir, newExe, curExe
 
@@ -597,6 +610,7 @@ describe('startUpdater', () => {
     spawned.calls = []
     spawned.child = makeChild()
     log.lines = []
+    Object.assign(verified, { hash: HASH, stagedHash: null, stagedHashError: null, hashed: [] })
   })
 
   afterEach(() => {
@@ -605,10 +619,11 @@ describe('startUpdater', () => {
     if (savedSystemRoot === undefined) delete process.env.SystemRoot
     else process.env.SystemRoot = savedSystemRoot
     for (const name of [FUSE, NEW_VAR, 'hzmm_update_new', 'HZMM_UPDATE_OLD', 'HZMM_TEST_PASSED_DOWN']) delete process.env[name]
+    Object.assign(verified, { stagedHash: null, stagedHashError: null })
     fs.rmSync(root, { recursive: true, force: true })
   })
 
-  const start = () => outcome(startUpdater({ newExePath: newExe, currentExePath: curExe, workDir }))
+  const start = () => outcome(startUpdater({ newExePath: newExe, currentExePath: curExe, workDir, expectedHash: HASH }))
   const started = () => untilTrue(() => spawned.calls.length === 1, 'spawn')
   // The worker reporting in: its ready file, seen at the next 50 ms look.
   const report = (a) => { fs.writeFileSync(a.readyPath, 'ready'); vi.advanceTimersByTime(50) }
@@ -622,6 +637,8 @@ describe('startUpdater', () => {
     expect(a.id).toMatch(/^[0-9a-f]{16}$/)
     expect(a.stagedPath).toBe(`${curExe}.${a.id}.hzmm-new`)
     expect(fs.readFileSync(a.stagedPath, 'utf8')).toBe('MZ new version')
+    // The copy that will become the exe is the file that was hashed, not the download
+    expect(verified.hashed).toEqual([a.stagedPath])
     expect(fs.existsSync(a.goPath)).toBe(true)
     expect(fs.readFileSync(a.batPath, 'utf8')).toBe(generateUpdaterBatch())
 
@@ -736,6 +753,28 @@ describe('startUpdater', () => {
     expect(fs.readFileSync(curExe, 'utf8')).toBe('MZ old version')
   })
 
+  it('the copy beside the exe is not the bytes that were verified: UPDATE_EXE_NOT_WRITABLE, nothing started, nothing left behind', async () => {
+    verified.stagedHash = 'hash-of-something-else'
+    const err = await start()
+    expect(err.message).toBe('UPDATE_EXE_NOT_WRITABLE: Cannot place the new version beside the current executable: the copy does not match the verified download')
+    expect(verified.hashed).toHaveLength(1)
+    expect(verified.hashed[0]).toMatch(/\.hzmm-new$/)
+    expect(spawned.calls).toEqual([])
+    expect(stagedLeft()).toEqual([])
+    expect(attemptFilesLeft()).toEqual([])
+    expect(fs.readFileSync(curExe, 'utf8')).toBe('MZ old version')
+    expect(fs.readFileSync(newExe, 'utf8')).toBe('MZ new version') // the download stays for another try
+  })
+
+  it('the copy cannot be read back to check it: UPDATE_EXE_NOT_WRITABLE with the reason, nothing started, nothing left behind', async () => {
+    verified.stagedHashError = Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' })
+    const err = await start()
+    expect(err.message).toBe('UPDATE_EXE_NOT_WRITABLE: Cannot place the new version beside the current executable: EIO: i/o error, read')
+    expect(spawned.calls).toEqual([])
+    expect(stagedLeft()).toEqual([])
+    expect(attemptFilesLeft()).toEqual([])
+  })
+
   it('an unsafe path, whichever it is: refused before any file is touched', async () => {
     const before = () => [stagedLeft(), attemptFilesLeft()]
     const cases = [
@@ -744,11 +783,12 @@ describe('startUpdater', () => {
       [{ newExePath: newExe, currentExePath: 'C:\\x\\Bob\'s\\HZMM.exe', workDir }, /^currentExePath: .*unsafe/],
     ]
     for (const [opts, re] of cases) {
-      const err = await outcome(startUpdater(opts))
+      const err = await outcome(startUpdater({ ...opts, expectedHash: HASH }))
       expect(err.message).toMatch(re)
     }
     expect(spawned.calls).toEqual([])
     expect(before()).toEqual([[], []])
+    expect(verified.hashed).toEqual([])
   })
 
   for (const [what, fail, reason] of [
@@ -788,6 +828,21 @@ describe('startUpdater', () => {
     expect(goAtKill).toBe(false)
     expect(stagedLeft()).toEqual([])
     expect(attemptFilesLeft()).toEqual([])
+  })
+
+  it('a report written after the last 50 ms look but before the 10 s limit still counts', async () => {
+    const p = start()
+    await started()
+    const a = attemptOf(spawned.calls[0], workDir)
+    vi.advanceTimersByTime(9990) // the last look before the limit was at 9950
+    await tick()
+    fs.writeFileSync(a.readyPath, 'ready')
+    // At 10 s the limit comes up before the look due at the same moment
+    vi.advanceTimersByTime(10)
+    expect(await p).toEqual({ id: a.id, batPath: a.batPath, stagedPath: a.stagedPath })
+    expect(spawned.child.kill).not.toHaveBeenCalled()
+    expect(fs.existsSync(a.goPath)).toBe(true)
+    expect(fs.existsSync(a.stagedPath)).toBe(true)
   })
 
   it('the first cmd exits 0 before the worker reports: still waits, and succeeds on the report', async () => {
@@ -849,7 +904,7 @@ describe('app-update:install', () => {
     exe = path.join(root, 'HZMM Manager (1).exe')
     fs.writeFileSync(exe, 'MZ old version')
     verified.record = { path: update, hash: 'hash-of-download' }
-    verified.hash = 'hash-of-download'
+    Object.assign(verified, { hash: 'hash-of-download', stagedHash: null, stagedHashError: null, hashed: [] })
     process.env.PORTABLE_EXECUTABLE_FILE = exe
     log.lines = []
     spawned.calls = []
@@ -889,6 +944,8 @@ describe('app-update:install', () => {
     expect(a.env[TARGET_VAR]).toBe(exe)
     expect(fs.readFileSync(a.stagedPath, 'utf8')).toBe('MZ new version')
     expect(fs.readFileSync(a.batPath, 'utf8')).toBe(generateUpdaterBatch())
+    // Hashed twice: the download before anything else, then the copy that becomes the exe
+    expect(verified.hashed).toEqual([update, a.stagedPath])
 
     // Before the report: no quit, and the invoke is still waiting
     vi.advanceTimersByTime(9000)
@@ -955,6 +1012,24 @@ describe('app-update:install', () => {
     expect(spawned.calls).toEqual([])
     vi.advanceTimersByTime(30000)
     expect(quits.count).toBe(0)
+  })
+
+  it('the copy beside the exe is not the verified download: UPDATE_EXE_NOT_WRITABLE, one error line, no quit, can be tried again', async () => {
+    verified.stagedHash = 'hash-of-something-else'
+    const err = await install()
+    expect(err.message).toBe('UPDATE_EXE_NOT_WRITABLE: Cannot place the new version beside the current executable: the copy does not match the verified download')
+    expect(errors()).toEqual([`Update install failed: ${err.message}`])
+    expect(spawned.calls).toEqual([])
+    expect(fs.readdirSync(root).filter(n => n.endsWith('.hzmm-new'))).toEqual([])
+    expect(fs.readFileSync(exe, 'utf8')).toBe('MZ old version')
+    expect(fs.existsSync(update)).toBe(true) // the download stays
+    vi.advanceTimersByTime(30000)
+    expect(quits.count).toBe(0)
+
+    verified.stagedHash = null
+    expect(await installAndReport()).toBe('resolved')
+    vi.advanceTimersByTime(200)
+    expect(quits.count).toBe(1)
   })
 
   it('no downloaded update: one error line, nothing started', async () => {
@@ -1072,14 +1147,30 @@ describe('the last update did not go in (noteUpdateFailedLaunch)', () => {
   beforeEach(() => {
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hzmm-update-failed-'))
     log.lines = []
+    store.values.clear()
+    store.failSet = false
     handlers.clear()
     registerAppUpdateIpc(null)
   })
-  afterEach(() => { fs.rmSync(workDir, { recursive: true, force: true }) })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    store.values.clear()
+    store.failSet = false
+    fs.rmSync(workDir, { recursive: true, force: true })
+  })
 
   const take = () => handlers.get('app-update:take-install-failure')()
   const record = () => path.join(workDir, 'update-failed.txt')
   const EXE = 'C:\\Games\\HZMM Manager (1).exe'
+  // The record stays whatever removes it (held open by another program, say).
+  const recordCannotBeRemoved = () => {
+    const realRm = fs.rmSync
+    return vi.spyOn(fs, 'rmSync').mockImplementation((p, ...rest) => {
+      if (String(p) === record()) throw Object.assign(new Error(`EBUSY: resource busy or locked, rm '${p}'`), { code: 'EBUSY' })
+      return realRm.call(fs, p, ...rest)
+    })
+  }
+  const writeRecord = (time) => { fs.writeFileSync(record(), 'failed\r\n'); fs.utimesSync(record(), time, time) }
 
   for (const [what, argv, withRecord] of [
     ['the flag alone', [EXE, UPDATE_FAILED_FLAG], false],
@@ -1110,6 +1201,101 @@ describe('the last update did not go in (noteUpdateFailedLaunch)', () => {
     expect(() => noteUpdateFailedLaunch([EXE], gone)).not.toThrow()
     expect(take()).toBeNull()
     noteUpdateFailedLaunch([EXE, UPDATE_FAILED_FLAG], gone)
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+  })
+
+  it('a folder of the record\'s name is not a record: nothing logged, nothing to take, the folder left alone', () => {
+    fs.mkdirSync(record())
+    fs.writeFileSync(path.join(record(), 'kept.txt'), 'x')
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toEqual([])
+    expect(take()).toBeNull()
+    expect(fs.readdirSync(record())).toEqual(['kept.txt'])
+    // The flag still counts on its own
+    noteUpdateFailedLaunch([EXE, UPDATE_FAILED_FLAG], workDir)
+    expect(errors()).toHaveLength(1)
+    expect(errors()[0]).toContain('started with the failure flag')
+    expect(errors()[0]).not.toContain('record')
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+    expect(fs.readdirSync(record())).toEqual(['kept.txt'])
+  })
+
+  it('a record that cannot be removed: told once, not again on later starts, and it goes once it can', () => {
+    const T1 = new Date('2026-12-01T10:00:00.500Z')
+    writeRecord(T1)
+    const rm = recordCannotBeRemoved()
+
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toHaveLength(1)
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+    expect(fs.existsSync(record())).toBe(true)
+    expect(store.values.get('updateFailureNotedAt')).toBe(fs.statSync(record()).mtimeMs)
+
+    // The next starts: the same record, still stuck
+    noteUpdateFailedLaunch([EXE], workDir)
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toHaveLength(1)
+    expect(take()).toBeNull()
+
+    // Once nothing holds it any more, a later start clears it away without a word
+    rm.mockRestore()
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toHaveLength(1)
+    expect(take()).toBeNull()
+    expect(fs.existsSync(record())).toBe(false)
+  })
+
+  it('...a later failure writes the record again: told again', () => {
+    writeRecord(new Date('2026-12-01T10:00:00.500Z'))
+    recordCannotBeRemoved()
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+
+    writeRecord(new Date('2026-12-01T10:07:30.250Z'))
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toHaveLength(2)
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+    expect(store.values.get('updateFailureNotedAt')).toBe(fs.statSync(record()).mtimeMs)
+  })
+
+  it('...started with the flag while that record is still stuck: told (the flag is a failure of its own)', () => {
+    writeRecord(new Date('2026-12-01T10:00:00.500Z'))
+    recordCannotBeRemoved()
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+
+    noteUpdateFailedLaunch([EXE, UPDATE_FAILED_FLAG], workDir)
+    expect(errors()).toHaveLength(2)
+    expect(errors()[1]).toContain('started with the failure flag')
+    expect(errors()[1]).not.toContain('record')
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+  })
+
+  it('...the app closed before the window took the notice: the record is not used up, the next start still tells the player', () => {
+    writeRecord(new Date('2026-12-01T10:00:00.500Z'))
+    recordCannotBeRemoved()
+    noteUpdateFailedLaunch([EXE], workDir)
+    // No take: this start never got as far as showing it
+    expect(store.values.has('updateFailureNotedAt')).toBe(false)
+
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toHaveLength(2)
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+    expect(store.values.get('updateFailureNotedAt')).toBe(fs.statSync(record()).mtimeMs)
+    // ...and from then on it is not told again
+    noteUpdateFailedLaunch([EXE], workDir)
+    expect(errors()).toHaveLength(2)
+    expect(take()).toBeNull()
+  })
+
+  it('...and the settings cannot be saved either: no error, the player is told, and told again next time', () => {
+    writeRecord(new Date('2026-12-01T10:00:00.500Z'))
+    recordCannotBeRemoved()
+    store.failSet = true
+    expect(() => noteUpdateFailedLaunch([EXE], workDir)).not.toThrow()
+    expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
+    expect(() => noteUpdateFailedLaunch([EXE], workDir)).not.toThrow()
+    expect(errors()).toHaveLength(2)
     expect(take()).toMatch(/^UPDATE_COPY_FAILED/)
   })
 })
@@ -1156,6 +1342,33 @@ describe('cleanupUpdaterLeftovers', () => {
       'HZMM Manager (1).exe', 'HZMM Manager (1).exe.bbbbbbbbbbbbbbbb.hzmm-new',
       'Other.exe.aaaaaaaaaaaaaaaa.hzmm-new', 'notes.txt',
     ])
+  })
+
+  it('only names an attempt makes (a 16-digit hex id): anything that just looks alike stays, however old', () => {
+    const exeDir = path.dirname(exe)
+    const lookalikes = [
+      path.join(workDir, 'updater-backup.bat'), // a player's own file
+      path.join(workDir, 'updater-aaaaaaaaaaaaaaa.go'), // 15 digits
+      path.join(workDir, 'updater-aaaaaaaaaaaaaaaaa.ready'), // 17 digits
+      path.join(workDir, 'updater-aaaaaaaaaaaaaaag.bat'), // not hex
+      path.join(workDir, 'updater-aaaaaaaaaaaaaaaa.txt'), // another kind of file
+      path.join(workDir, 'my updater-aaaaaaaaaaaaaaaa.bat'),
+      path.join(workDir, 'updater.bat.bak'),
+      path.join(exeDir, 'HZMM Manager (1).exe.manual.hzmm-new'),
+      path.join(exeDir, 'HZMM Manager (1).exe.aaaaaaaaaaaaaaa.hzmm-new'), // 15 digits
+      path.join(exeDir, 'HZMM Manager (1).exe.aaaaaaaaaaaaaaaa.x.hzmm-new'),
+      path.join(exeDir, 'HZMM Manager (1).exe.hzmm-new'),
+    ]
+    for (const file of lookalikes) put(file, OLD)
+    // Real leftovers among them, in the letter case Windows may show them in
+    put(path.join(workDir, 'UPDATER-0123456789ABCDEF.BAT'), OLD)
+    put(path.join(exeDir, 'hzmm manager (1).EXE.0123456789abcdef.HZMM-NEW'), OLD)
+
+    cleanupUpdaterLeftovers(workDir, exe)
+
+    for (const file of lookalikes) expect(fs.existsSync(file), path.basename(file)).toBe(true)
+    expect(left(workDir)).toEqual(lookalikes.filter(f => path.dirname(f) === workDir).map(f => path.basename(f)).sort())
+    expect(left(exeDir)).toEqual(['HZMM Manager (1).exe', ...lookalikes.filter(f => path.dirname(f) === exeDir).map(f => path.basename(f))].sort())
   })
 
   it('folders that are not there: no error', () => {
