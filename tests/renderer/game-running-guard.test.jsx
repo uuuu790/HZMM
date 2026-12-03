@@ -228,6 +228,8 @@ describe('friendlyErrorText', () => {
     expect(friendlyErrorText(t, new Error('EBUSY: resource busy or locked, unlink X'))).toBe(t.errorFileInUse)
     expect(friendlyErrorText(t, "Error invoking remote method 'mods:install': Error: ARCHIVE_ONLY_UE4SS")).toBe(t.errorArchiveOnlyUe4ss)
     expect(friendlyErrorText(t, 'UE4SS Mods folder not found. Please install UE4SS first.')).toBe(t.errorUe4ssRequired)
+    // The folder set as the game's is not a HumanitZ install: the sentence choosing such a folder shows.
+    expect(friendlyErrorText(t, "Error invoking remote method 'mods:install': Error: GAME_FOLDER_INVALID")).toBe(t.pathInvalid)
     expect(friendlyErrorText(t, 'Download stalled (no data for 60s)')).toBe('Download stalled (no data for 60s)')
   })
 

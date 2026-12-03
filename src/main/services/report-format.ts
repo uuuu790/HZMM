@@ -51,7 +51,9 @@ export function maskPersonal(text: string, ctx: MaskContext): string {
   const words: Array<[string, string]> = [[ctx.username, '<user>'], [ctx.hostname, '<computer>']]
   for (const [word, token] of words) {
     if (word && (word.length >= 3 || (word.length === 2 && hasNonAscii(word)))) {
-      out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(word)}(?![\\p{L}\\p{N}_])`, 'giu'), token)
+      // Letters and digits make it part of another word; an underscore does
+      // not — file names are written with them (`pack_<name>_v2.zip`).
+      out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(word)}(?![\\p{L}\\p{N}])`, 'giu'), token)
     }
   }
   return out

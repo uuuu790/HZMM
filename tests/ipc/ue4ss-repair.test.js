@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   shell: {},
 }))
 
-const { checkUe4ssStatus, deployZip } = await import('../../src/main/ipc/ue4ss')
+const { checkUe4ssStatus, deployZip, ue4ssZipLayout } = await import('../../src/main/ipc/ue4ss')
 
 let root, game, win64
 
@@ -262,5 +262,105 @@ describe('deployZip — third review', () => {
     expect(read('ue4ss/Mods/mods.txt')).toContain('MyMod : 1')
     expect(read('ue4ss/Mods/mods.txt')).toContain('ConsoleEnablerMod : 0')
     expect(exists('ue4ss/Mods/mods.txt.hzmm-before')).toBe(false)
+  })
+})
+
+// Review 2026-12-03 (Codex), finding 12: a zip the player picks by hand. One
+// with UE4SS inside one more folder used to pass ("some file named UE4SS.dll"),
+// extract into that folder under Win64 — where the game loads nothing — and
+// then drop the working UE4SS that had been moved aside, reporting success.
+describe('a hand-picked UE4SS zip', () => {
+  const wrapped = (folder) => Object.fromEntries(Object.entries(RELEASE).map(([rel, content]) => [`${folder}/${rel}`, content]))
+
+  it('ue4ssZipLayout only accepts UE4SS at the top of the zip', () => {
+    expect(ue4ssZipLayout(Object.keys(RELEASE))).toBe('experimental')
+    expect(ue4ssZipLayout(['UE4SS.dll', 'xinput1_3.dll', 'Mods/mods.txt'])).toBe('legacy')
+    // Names as zip tools write them.
+    expect(ue4ssZipLayout(['dwmapi.dll', 'ue4ss\\UE4SS.dll'])).toBe('experimental')
+    expect(ue4ssZipLayout(['./dwmapi.dll', './ue4ss/ue4ss.DLL'])).toBe('experimental')
+
+    expect(ue4ssZipLayout(Object.keys(wrapped('UE4SS_v3.0.1')))).toBeNull()
+    expect(ue4ssZipLayout(['HumanitZ/Binaries/Win64/ue4ss/UE4SS.dll'])).toBeNull()
+    expect(ue4ssZipLayout(['NotUE4SS.dll', 'readme.txt'])).toBeNull()
+    expect(ue4ssZipLayout(['MyMod/Scripts/main.lua'])).toBeNull()
+    expect(ue4ssZipLayout([])).toBeNull()
+  })
+
+  it('a zip that leaves no UE4SS where the game loads it is undone: the working UE4SS comes back', async () => {
+    playerUe4ss('full')
+    await expect(deployZip(win64, makeZip('wrapped', wrapped('UE4SS_v3.0.1')))).rejects.toThrow('INVALID_UE4SS_ZIP')
+
+    expect(read('dwmapi.dll')).toBe('OLD-PROXY')
+    expect(read('ue4ss/UE4SS.dll')).toBe('OLD-UE4SS')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+    expect(read('ue4ss/Mods/mods.txt')).toBe(PLAYER_TXT)
+    expect(read('ue4ss/Mods/MyMod/Scripts/main.lua')).toBe('my main')
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
+    expect(checkUe4ssStatus().status).toBe('installed')
+  })
+
+  it('a zip that brings the core without the proxy dll is undone: the working UE4SS comes back', async () => {
+    playerUe4ss('full')
+    const coreOnly = { ...RELEASE }
+    delete coreOnly['dwmapi.dll']
+    await expect(deployZip(win64, makeZip('core-only', coreOnly))).rejects.toThrow('INVALID_UE4SS_ZIP')
+
+    expect(read('dwmapi.dll')).toBe('OLD-PROXY')
+    expect(read('ue4ss/UE4SS.dll')).toBe('OLD-UE4SS')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+    expect(read('ue4ss/Mods/mods.txt')).toBe(PLAYER_TXT)
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
+  })
+
+  it("a settings file that can't be read stops the install before anything is moved", async () => {
+    playerUe4ss('full')
+    const zip = makeZip('release', RELEASE)
+    const settings = path.join(win64, 'ue4ss', 'UE4SS-settings.ini')
+    const realRead = fs.readFileSync
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation((p, ...rest) => {
+      if (path.normalize(String(p)).toLowerCase() === settings.toLowerCase()) throw Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY' })
+      return realRead(p, ...rest)
+    })
+    try {
+      await expect(deployZip(win64, zip)).rejects.toThrow('EBUSY')
+    } finally {
+      spy.mockRestore()
+    }
+    // It used to go on without the file: rotated aside with the rest, replaced
+    // by the release's stock settings, and deleted with the backup.
+    expect(read('dwmapi.dll')).toBe('OLD-PROXY')
+    expect(read('ue4ss/UE4SS.dll')).toBe('OLD-UE4SS')
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
+  })
+
+  it('a flat-layout release still installs', async () => {
+    write(win64, 'UE4SS.dll', 'OLD-UE4SS')
+    write(win64, 'dwmapi.dll', 'OLD-PROXY')
+    await deployZip(win64, makeZip('flat', { 'UE4SS.dll': 'NEW-UE4SS', 'dwmapi.dll': 'NEW-PROXY', 'UE4SS-settings.ini': 'stock settings' }))
+    expect(read('UE4SS.dll')).toBe('NEW-UE4SS')
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
+  })
+
+  it("settings that can't be written back are not lost: their copy stays, and the next repair restores them", async () => {
+    playerUe4ss('full')
+    const zip = makeZip('release', RELEASE)
+    const realWrite = fs.writeFileSync
+    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation((p, ...rest) => {
+      if (/ue4ss[\\/]UE4SS-settings\.ini$/i.test(String(p))) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      return realWrite(p, ...rest)
+    })
+    try {
+      await deployZip(win64, zip)
+    } finally {
+      spy.mockRestore()
+    }
+    // The release's stock settings are live for now; the player's are still in the backup.
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('stock settings')
+    expect(read('_hzmm_ue4ss_backup/ue4ss/UE4SS-settings.ini')).toBe('player settings')
+
+    await deployZip(win64, makeZip('release2', RELEASE))
+    expect(read('ue4ss/UE4SS-settings.ini')).toBe('player settings')
+    expect(exists('_hzmm_ue4ss_backup')).toBe(false)
   })
 })

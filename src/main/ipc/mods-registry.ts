@@ -26,12 +26,15 @@ function syncUe4ssModRegistry(ue4ssModsPath: string, modName: string, enabled: b
   if (fs.existsSync(modsTxtPath)) {
     try {
       let content = fs.readFileSync(modsTxtPath, 'utf-8')
-      const regex = new RegExp(`^(${modName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*:\\s*\\d+`, 'm')
+      // Every line of this mod: indented ones too (readUe4ssEnabledNames
+      // counts them), and whatever case it is written in — to Windows, and so
+      // to UE4SS, `mymod` and `MyMod` are the same folder.
+      const regex = new RegExp(`^[ \\t]*(${modName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})[ \\t]*:[ \\t]*\\d+`, 'gmi')
       const newLine = `${modName} : ${enabled ? '1' : '0'}`
       // Use function replacements so `$`-sequences in a mod name (e.g. a folder
       // literally named `Mod$1`) are written verbatim instead of being
       // interpreted as regex replacement patterns ($1, $&, $`, …).
-      if (regex.test(content)) {
+      if (content.search(regex) !== -1) {
         content = content.replace(regex, () => newLine)
       } else if (enabled) {
         // Only add if enabling — don't clutter mods.txt with disabled entries
@@ -52,9 +55,9 @@ function syncUe4ssModRegistry(ue4ssModsPath: string, modName: string, enabled: b
     try {
       const mods: Ue4ssModsJsonEntry[] = JSON.parse(fs.readFileSync(modsJsonPath, 'utf-8'))
       if (!Array.isArray(mods)) { logger.warn('mods.json is not an array, skipping sync'); return }
-      const existing = mods.find(m => m.mod_name === modName)
-      if (existing) {
-        existing.mod_enabled = enabled
+      const existing = mods.filter(m => m && typeof m.mod_name === 'string' && m.mod_name.toLowerCase() === modName.toLowerCase())
+      if (existing.length > 0) {
+        for (const entry of existing) entry.mod_enabled = enabled
       } else if (enabled) {
         mods.push({ mod_name: modName, mod_enabled: true })
       }
@@ -118,6 +121,38 @@ function readUe4ssEnabledNames(ue4ssModsPath: string): Set<string> {
     } catch { /* unreadable mods.txt — ignore */ }
   }
   return enabled
+}
+
+// Whether UE4SS loads a mod: its enabled.txt marker is there, or the registry
+// lists it as enabled. The Library shows a mod by this answer; switching it,
+// the vanilla launch and an update's "leave it as it was" go by the same one.
+// (They used to look at the marker alone: a mod enabled only in mods.txt —
+// one installed by hand, the usual way outside HZMM — showed as on, took two
+// clicks to switch off, stayed on in a vanilla launch, and could come out of
+// an update switched off.) `registryEnabled`: readUe4ssEnabledNames' set, when
+// the caller already read it.
+function isUe4ssModEnabled(ue4ssModsPath: string, modName: string, registryEnabled?: ReadonlySet<string>): boolean {
+  if (fs.existsSync(path.join(ue4ssModsPath, modName, 'enabled.txt'))) return true
+  return (registryEnabled || readUe4ssEnabledNames(ue4ssModsPath)).has(modName)
+}
+
+// Switch a UE4SS mod on or off for good: the marker AND the registry, so the
+// two can't disagree afterwards. Off removes the marker and sets the mod's
+// registry entry (where it has one) to disabled; on writes both.
+function setUe4ssModEnabled(ue4ssModsPath: string, modName: string, enabled: boolean): void {
+  const marker = path.join(ue4ssModsPath, modName, 'enabled.txt')
+  if (enabled) {
+    if (!fs.existsSync(marker)) fs.writeFileSync(marker, '', 'utf-8')
+  } else if (fs.existsSync(marker)) {
+    fs.unlinkSync(marker)
+  }
+  syncUe4ssModRegistry(ue4ssModsPath, modName, enabled)
+  // The registry is written best-effort (a read-only or open mods.txt only
+  // logs): a mod that is still on through it has not been switched off, and
+  // the caller must not report or act as if it had.
+  if (isUe4ssModEnabled(ue4ssModsPath, modName) !== enabled) {
+    throw new Error(`Could not switch ${modName} ${enabled ? 'on' : 'off'}: mods.txt / mods.json in the UE4SS Mods folder could not be changed (read-only, or open in another program?)`)
+  }
 }
 
 // A UE4SS release carries a stock mods.txt / mods.json; installing it over the
@@ -192,4 +227,4 @@ function mergeModsJson(player: string, stock: string): string {
   return JSON.stringify(out, null, 4)
 }
 
-export { syncUe4ssModRegistry, removeFromUe4ssModRegistry, readUe4ssEnabledNames, mergeModsTxt, mergeModsJson }
+export { syncUe4ssModRegistry, removeFromUe4ssModRegistry, readUe4ssEnabledNames, isUe4ssModEnabled, setUe4ssModEnabled, mergeModsTxt, mergeModsJson }

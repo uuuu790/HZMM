@@ -40,6 +40,14 @@ describe('maskPersonal', () => {
     expect(maskPersonal('JANE-PCX stays', MASK)).toBe('JANE-PCX stays')
   })
 
+  it('masks a name set off by underscores (file names are written that way), not one inside a longer word', () => {
+    const mask = { ...MASK, username: 'Morgan', homedir: 'C:\\Users\\Morgan' }
+    expect(maskPersonal('Mod install failed: pack_Morgan_v2.zip (type: hybrid): UE4SS Mods folder not found', mask))
+      .toBe('Mod install failed: pack_<user>_v2.zip (type: hybrid): UE4SS Mods folder not found')
+    expect(maskPersonal('morgan_pack.zip and pack-MORGAN.zip and x_JANE-PC_y', mask)).toBe('<user>_pack.zip and pack-<user>.zip and x_<computer>_y')
+    expect(maskPersonal('Morgana.zip, Morgan2.zip and xMorgan.zip stay', mask)).toBe('Morgana.zip, Morgan2.zip and xMorgan.zip stay')
+  })
+
   it('masks a non-English user name', () => {
     const mask = { homedir: 'C:\\Users\\小明', username: '小明', hostname: '', secrets: [] }
     expect(maskPersonal('C:\\Users\\小明\\Desktop and 小明', mask)).toBe('%USERPROFILE%\\Desktop and <user>')

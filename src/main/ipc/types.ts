@@ -93,6 +93,9 @@ export interface LocalModRef {
 export interface VanillaEntry {
   type: ModType
   filename: string
+  /** UE4SS only: false when the mod was on through mods.txt / mods.json alone
+   *  and had no enabled.txt — the restore then makes none. */
+  marker?: boolean
 }
 
 // Every key the app reads or writes, with the shape the app stores under it.
@@ -255,6 +258,10 @@ export interface ModVersionInfo {
   version: string | null
   fileId: number | null
   savedAt: number
+  /** File names of the Library rows this version can be rolled back from: the
+   *  rows of the installed file it was replaced by. Empty when no installed
+   *  file is its successor (or it cannot be told which one is). */
+  appliesTo?: string[]
 }
 
 /** A profile mod traced back to the Nexus receipt it was installed from. */
@@ -270,6 +277,9 @@ export interface ModSource {
 export interface InstallError extends Error {
   installed?: InstalledArchive[]
   backupRetained?: string
+  /** A move across drives that failed and could not be undone: where the whole
+   *  copy of what it was moving still is (see moveAcrossVolume). */
+  copyKeptAt?: string
 }
 
 // ---------------------------------------------------------------------------

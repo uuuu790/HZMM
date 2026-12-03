@@ -12,7 +12,7 @@ import configStore from '../services/config-store'
 import logger from '../services/logger'
 import { serializeModWrite } from './mods-install'
 import { captureModState, restoreModState } from './mods-update-state'
-import { archiveModVersion, pruneModVersions } from './mod-versions'
+import { archiveModVersion, noteSnapshotSuccessor, pruneModVersions } from './mod-versions'
 import { renamePakEverywhere } from './mods-order'
 import { invalidateCache } from './mods-scan'
 import { getAllPaksPaths, getUe4ssModsPath } from '../services/steam-detector'
@@ -134,6 +134,9 @@ export async function runUpdateWithStateRestore<R>(modId: number, newFileId: num
   // receipt is left for the update checker's stale-successor sweep (or a
   // later confirmed update) to clean up.
   if (archived && confident) {
+    // Which file took this version's place: a rollback then takes that file's
+    // paks out, not a sibling file's of the same mod page.
+    noteSnapshotSuccessor(archived.dir, newFileId)
     try { pruneModVersions(path.join(retentionRoot, String(modId))) } catch { /* best-effort */ }
   }
   if (receipt && (receipt.fileId ?? null) !== newFileId && confident) {

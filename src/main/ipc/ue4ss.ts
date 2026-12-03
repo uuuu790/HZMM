@@ -4,7 +4,7 @@ import path from 'path'
 import configStore from '../services/config-store'
 import logger from '../services/logger'
 import { getLatestRelease, downloadRelease } from '../services/github-release'
-import { extractZip, extractZipRaw } from '../services/archive'
+import { extractZip, extractZipRaw, canonEntry } from '../services/archive'
 import { resolveWithin } from '../services/path-safety'
 import { mergeModsJson, mergeModsTxt } from './mods-registry'
 import { mainText } from '../services/main-text'
@@ -39,6 +39,9 @@ function getBinariesPath(): string | null {
   return null
 }
 
+// The proxy dlls a UE4SS release may ship (which one depends on its version).
+const UE4SS_PROXY_DLLS = ['dwmapi.dll', 'xinput1_3.dll', 'd3d11.dll', 'dsound.dll']
+
 function checkUe4ssStatus(): Ue4ssStatus {
   const binPath = getBinariesPath()
   if (!binPath) return { status: 'uninstalled', version: null }
@@ -48,7 +51,7 @@ function checkUe4ssStatus(): Ue4ssStatus {
   // UE4SS ships different proxy DLLs depending on engine version; accept any
   // of the known names so we don't misreport an xinput-based install as
   // uninstalled and overwrite it.
-  const PROXY_DLLS = ['dwmapi.dll', 'xinput1_3.dll', 'd3d11.dll', 'dsound.dll']
+  const PROXY_DLLS = UE4SS_PROXY_DLLS
   const hasNewStructure = fs.existsSync(path.join(binPath, 'ue4ss', 'UE4SS.dll'))
   const hasOldStructure = fs.existsSync(path.join(binPath, 'UE4SS.dll'))
   const hasProxy = PROXY_DLLS.some(name => fs.existsSync(path.join(binPath, name)))
@@ -201,13 +204,18 @@ function snapshotUserSettings(installPath: string): SavedSettings[] {
       // Keep installPath + the relative path (not just the absolute target) so
       // restoreUserSettings can re-derive the write target under resolveWithin
       // rather than trusting a stored absolute path.
-      try { saved.push({ installPath, rel, content: fs.readFileSync(full) }) } catch { /* unreadable */ }
+      // A settings file that is there and can't be read stops the install
+      // (the caller has moved nothing yet): it would be rotated aside with
+      // the rest and deleted with the backup, and nothing could put it back.
+      saved.push({ installPath, rel, content: fs.readFileSync(full) })
     }
   }
   return saved
 }
 
-function restoreUserSettings(saved: SavedSettings[]): void {
+// Returns how many of the saved files could not be written back.
+function restoreUserSettings(saved: SavedSettings[]): number {
+  let failed = 0
   for (const { installPath, rel, content } of saved) {
     try {
       // Re-resolve the write target under the path guard. The rel paths come
@@ -220,9 +228,34 @@ function restoreUserSettings(saved: SavedSettings[]): void {
       fs.writeFileSync(full, content)
       logger.info(`Preserved UE4SS-settings.ini at ${full}`)
     } catch (err) {
+      failed++
       logger.warn(`Failed to restore UE4SS-settings.ini: ${(err as Error).message}`)
     }
   }
+  return failed
+}
+
+// Where a zip keeps UE4SS, by its entry names: 'experimental' (ue4ss/UE4SS.dll,
+// the proxy dll beside that folder) or 'legacy' (UE4SS.dll at the top). null
+// when UE4SS is not at the top of the zip — a release somebody zipped again
+// inside a folder, a mod pack that brings UE4SS along, something else:
+// extracted over Win64 it lands where the game never loads it, while the
+// player's working UE4SS has made way for it.
+export function ue4ssZipLayout(entryNames: readonly string[]): 'experimental' | 'legacy' | null {
+  const names = new Set(entryNames.map(name => canonEntry(name.replace(/\\/g, '/')).toLowerCase()))
+  if (names.has('ue4ss/ue4ss.dll')) return 'experimental'
+  if (names.has('ue4ss.dll')) return 'legacy'
+  return null
+}
+
+// UE4SS as the game loads it: its core dll, and beside the game's exe the
+// proxy dll that loads it. A zip that brings the core without a proxy leaves
+// the game without UE4SS once the old proxy has made way for it.
+function hasUe4ssCore(installPath: string): boolean {
+  const isFile = (...parts: string[]): boolean => {
+    try { return fs.statSync(path.join(installPath, ...parts)).isFile() } catch { return false }
+  }
+  return (isFile('ue4ss', 'UE4SS.dll') || isFile('UE4SS.dll')) && UE4SS_PROXY_DLLS.some(name => isFile(name))
 }
 
 // The Mods registry, in either layout. The user's Mods folder is never rotated
@@ -334,6 +367,9 @@ async function deployZip(installPath: string, zipPath: string): Promise<string[]
     rotateUe4ssToBackup(installPath, backupDir, rotated)
     // Extract to game directory (不走 mod 分析，直接全部解壓)
     await extractZipRaw(zipPath, installPath)
+    // Whatever the zip held: unless UE4SS is now where the game loads it, the
+    // working copy that was moved aside comes back instead of being dropped.
+    if (!hasUe4ssCore(installPath)) throw new Error('INVALID_UE4SS_ZIP')
   } catch (err) {
     const notRestored = restoreUe4ssBackup(rotated)
     restoreModsRegistry(savedRegistry, { merge: false })
@@ -343,10 +379,16 @@ async function deployZip(installPath: string, zipPath: string): Promise<string[]
     else logger.error(`UE4SS rollback incomplete — originals kept at ${backupDir}`)
     throw err
   }
-  fs.rmSync(backupDir, { recursive: true, force: true })
-
-  // Put user's settings back, overwriting the freshly-extracted defaults.
-  restoreUserSettings(savedSettings)
+  // Put user's settings back, overwriting the freshly-extracted defaults —
+  // before the backup folder goes: it holds the player's own settings file,
+  // and if that can't be written back now the folder is the copy that is left.
+  // It stays then, and the next install or repair puts the file back first
+  // (recoverStaleUe4ssBackup).
+  if (restoreUserSettings(savedSettings) === 0) {
+    fs.rmSync(backupDir, { recursive: true, force: true })
+  } else {
+    logger.warn(`The player's UE4SS-settings.ini could not be written back — it stays in ${backupDir} for the next install or repair`)
+  }
   // The registry files whose merge couldn't be written: UE4SS itself is in
   // place, the player's entries wait in their kept copy (the caller reports it).
   return restoreModsRegistry(savedRegistry, { merge: true })
@@ -410,12 +452,13 @@ async function doInstallFromFile(mainWindow: MainWindow): Promise<{ canceled: tr
   if (canceled || !filePaths || filePaths.length === 0) return { canceled: true }
   const zipPath = filePaths[0]
 
-  // Refuse anything that doesn't actually contain UE4SS.dll — rotating the
-  // working install aside for a random zip would trash it for nothing.
-  // analyzeOnly reads the entry table without writing a byte and resolves the
-  // structure analysis plus the archive's entry names.
+  // Refuse anything that doesn't hold UE4SS where a release does — rotating
+  // the working install aside for a random zip, or for a release wrapped in
+  // one more folder, would trash it for nothing. analyzeOnly reads the entry
+  // table without writing a byte and resolves the structure analysis plus the
+  // archive's entry names.
   const { entryNames } = await extractZip(zipPath, installPath, true) as { entryNames: string[] }
-  if (!entryNames.some((n: string) => n.toLowerCase().endsWith('ue4ss.dll'))) {
+  if (!ue4ssZipLayout(entryNames)) {
     throw new Error('INVALID_UE4SS_ZIP')
   }
 

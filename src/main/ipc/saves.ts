@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import configStore from '../services/config-store'
 import logger from '../services/logger'
-import { isPathWithin, assertSafeSegment } from '../services/path-safety'
+import { assertSafeSegment } from '../services/path-safety'
 import type { BackupInfo, SaveFileInfo, WorldBackup } from './types'
 
 function getSavePath(): string | null {
@@ -15,6 +15,25 @@ function getSavePath(): string | null {
   const fallback = path.join(localAppData, 'TSSGame', 'Saved', 'SaveGames')
   if (fs.existsSync(fallback)) return fallback
   return null
+}
+
+// The folder of one backup, for a path the window sends back for Restore or
+// Delete: a folder directly in the backups folder, named like a backup. null
+// for anything else. "Somewhere inside the backups folder" is not enough —
+// that also holds for the backups folder itself, and deleting that deletes
+// every backup the player has.
+function ownBackupFolder(backupPath: unknown): string | null {
+  if (typeof backupPath !== 'string' || !backupPath) return null
+  const backupDir = path.resolve(configStore.getConfigDir(), 'backups')
+  const resolved = path.resolve(backupPath)
+  // Compared without case, as Windows paths are.
+  if (path.dirname(resolved).toLowerCase() !== backupDir.toLowerCase()) return null
+  if (!/^(save|mods)_backup_/i.test(path.basename(resolved))) return null
+  try {
+    return fs.statSync(resolved).isDirectory() ? resolved : null
+  } catch {
+    return null
+  }
 }
 
 // Non-world save files that must never be treated as world names.
@@ -395,10 +414,15 @@ function registerSavesIpc(_mainWindow?: BrowserWindow | null): void {
         const bp = path.join(backupDir, d)
         try { if (!fs.statSync(bp).isDirectory()) return null } catch { return null }
         const isLegacy = d.startsWith('mods_backup_')
-        let info: BackupInfo = { name: d, path: bp, timestamp: d.replace(/^(save|mods)_backup_/, ''), legacy: isLegacy }
+        // Which folder a row stands for comes from the folder, never from what
+        // its backup.json says: Restore and Delete act on this path, and a
+        // record naming another folder (or the backups folder itself) would
+        // point them there.
+        const own = { name: d, path: bp, legacy: isLegacy }
+        let info: BackupInfo = { ...own, timestamp: d.replace(/^(save|mods)_backup_/, '') }
         try {
           const meta = JSON.parse(fs.readFileSync(path.join(bp, 'backup.json'), 'utf-8'))
-          info = { ...info, ...meta }
+          info = { ...info, ...meta, ...own }
         } catch { /* missing/corrupt backup.json — use dirname-derived defaults */ }
         return info
       })
@@ -406,14 +430,14 @@ function registerSavesIpc(_mainWindow?: BrowserWindow | null): void {
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
   })
 
-  // backupPath: a path the renderer got from saves:list-backups; checked to
-  // stay inside the backups dir before anything is read.
+  // backupPath: a path the renderer got from saves:list-backups; it has to be
+  // one of the backup folders (ownBackupFolder) before anything is read.
   ipcMain.handle('saves:restore-backup', (_: IpcMainInvokeEvent, backupPath: string) => {
     const savePath = getSavePath()
     if (!savePath) throw new Error('Save path not found')
     const backupDir = path.join(configStore.getConfigDir(), 'backups')
-    const resolved = path.resolve(backupPath)
-    if (!isPathWithin(backupDir, resolved)) throw new Error('Invalid backup path')
+    const resolved = ownBackupFolder(backupPath)
+    if (!resolved) throw new Error('Invalid backup path')
     const worldsDir = path.join(resolved, 'worlds')
     if (!fs.existsSync(worldsDir)) throw new Error('No worlds directory in backup')
     const record = readWholeBackup(resolved, worldsDir)
@@ -510,12 +534,10 @@ function registerSavesIpc(_mainWindow?: BrowserWindow | null): void {
   })
 
   ipcMain.handle('saves:delete-backup', (_: IpcMainInvokeEvent, backupPath: string) => {
-    if (!backupPath || !fs.existsSync(backupPath)) return false
-    const backupDir = path.join(configStore.getConfigDir(), 'backups')
-    const resolved = path.resolve(backupPath)
-    if (!isPathWithin(backupDir, resolved)) return false
+    const resolved = ownBackupFolder(backupPath)
+    if (!resolved) return false
     fs.rmSync(resolved, { recursive: true, force: true })
-    logger.info(`Backup deleted: ${backupPath}`)
+    logger.info(`Backup deleted: ${resolved}`)
     return true
   })
 }

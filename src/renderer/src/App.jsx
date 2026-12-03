@@ -48,6 +48,7 @@ import { useGameRunningGuard } from './hooks/useGameRunningGuard';
 import { useNexusSources } from './hooks/useNexusSources';
 import { useAmbientMotion } from './hooks/useAmbientMotion';
 import { setReportOpener, openReport } from './utils/report-bridge';
+import { setUe4ssCardOpener } from './utils/ue4ss-card-bridge';
 import { showErrorToast } from './utils/error-toast';
 
 // ==========================================
@@ -56,6 +57,10 @@ import { showErrorToast } from './utils/error-toast';
 
 // Sidebar tab order — used to pick the tab-switch slide direction.
 const tabOrder = ['dashboard', 'modules', 'profiles', 'nexus', 'steamWorkshop', 'settings'];
+
+// How long the UE4SS Engine card stays pointed out after a toast sent the
+// player to it: three pulses of .animate-card-callout (appStyles.js).
+const UE4SS_CARD_CALLOUT_MS = 2800;
 
 export default function App() {
   // --- Language ---
@@ -238,6 +243,25 @@ export default function App() {
     handleRenameMod,
     initMods,
   } = modHandlers;
+
+  // A "this mod needs UE4SS" toast's button: the Home page, with the UE4SS
+  // Engine card pointed out for a moment. The timer lives here because the
+  // Home page remounts on every tab switch.
+  const [ue4ssCardCallout, setUe4ssCardCallout] = useState(false);
+  const ue4ssCalloutTimerRef = useRef(null);
+  useEffect(() => {
+    setUe4ssCardOpener(() => {
+      setActiveTab('dashboard');
+      setActiveModuleId(null);
+      setUe4ssCardCallout(true);
+      clearTimeout(ue4ssCalloutTimerRef.current);
+      ue4ssCalloutTimerRef.current = setTimeout(() => setUe4ssCardCallout(false), UE4SS_CARD_CALLOUT_MS);
+    });
+    return () => {
+      setUe4ssCardOpener(null);
+      clearTimeout(ue4ssCalloutTimerRef.current);
+    };
+  }, [setActiveModuleId]);
 
   const {
     gamePath, gameVersion,
@@ -583,6 +607,7 @@ export default function App() {
               handleImportFiles={handleImportFiles} addToast={addToast}
               ue4ssStatus={ue4ssStatus} ue4ssProgress={ue4ssProgress}
               ue4ssVersion={ue4ssVersion} isProcessing={isProcessing}
+              ue4ssCardCallout={ue4ssCardCallout}
               handleUe4ssAction={handleUe4ssAction}
               handleUe4ssManualInstall={handleUe4ssManualInstall}
               handleInstallWithPreview={handleInstallWithPreview}

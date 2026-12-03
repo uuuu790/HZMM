@@ -83,6 +83,10 @@ describe('update flow — a new version under a new pak filename', () => {
     const snaps = fs.readdirSync(path.join(h.dir, 'mod-versions', '143'))
     expect(snaps).toHaveLength(1)
     expect(fs.readdirSync(path.join(h.dir, 'mod-versions', '143', snaps[0], 'paks'))).toEqual([`${OLD}_P.pak.disabled`])
+    // And it says which Nexus file took its place: on a page with several
+    // files installed, a rollback takes that one out and no other.
+    const manifest = JSON.parse(fs.readFileSync(path.join(h.dir, 'mod-versions', '143', snaps[0], 'manifest.json'), 'utf-8'))
+    expect(manifest).toMatchObject({ modId: 143, fileId: 545, supersededBy: 569 })
   })
 
   it('leaves an installed variant alone when a different variant is installed (mods/34)', async () => {
@@ -107,5 +111,8 @@ describe('update flow — a new version under a new pak filename', () => {
     await runUpdateWithStateRestore(143, 569, installNew(143, 569, NEW))
 
     expect(fs.readdirSync(mods).sort()).toEqual([`${NEW}_P.pak`, `${OLD}_P.pak`].sort())
+    // Unconfirmed, so the snapshot does not claim a successor either.
+    const [snap] = fs.readdirSync(path.join(h.dir, 'mod-versions', '143'))
+    expect(JSON.parse(fs.readFileSync(path.join(h.dir, 'mod-versions', '143', snap, 'manifest.json'), 'utf-8')).supersededBy).toBeUndefined()
   })
 })

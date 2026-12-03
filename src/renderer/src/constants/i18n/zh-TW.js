@@ -51,6 +51,7 @@ export default {
   "errorFileInUse": "遊戲或其他程式正在使用這個模組檔案，請先關閉遊戲再試一次。",
   "errorArchiveOnlyUe4ss": "這個檔案是 UE4SS 本體，不是模組。請到主頁面的「UE4SS 腳本引擎」安裝或更新 UE4SS。",
   "errorUe4ssRequired": "這個模組需要 UE4SS，請先到主頁面的「UE4SS 腳本引擎」安裝。",
+  "installUe4ss": "安裝 UE4SS",
   "errorInstallIncomplete": "HZMM 看不懂這個壓縮檔的檔案該放哪裡，已還原你原本的版本。請照模組頁的說明手動安裝。",
   "errorUpdateNotWritable": "HZMM 沒辦法覆寫自己的執行檔，新版沒有裝上去。請手動下載新版，改用新下載的檔案。",
   "errorUpdateCopyFailed": "新版沒有裝上去，現在開的還是原本的版本。可以再更新一次；還是不行的話，請手動下載新版。",

@@ -24,9 +24,12 @@ export function useNexusSources({ modules }) {
       const rb = new Map();
       for (const s of (sources || [])) {
         const list = byMod[String(s.modId)];
-        if (Array.isArray(list) && list.length > 0) {
-          rb.set(s.filename, { modId: s.modId, ...list[0] });
-        }
+        if (!Array.isArray(list)) continue;
+        // A mod page can have several files installed: a row offers the
+        // newest kept version that is its own file's (appliesTo, settled in
+        // the main process), not the page's newest whichever file it is of.
+        const own = list.find(v => !Array.isArray(v.appliesTo) || v.appliesTo.includes(s.filename));
+        if (own) rb.set(s.filename, { modId: s.modId, ...own });
       }
       setLinkedMap(linked);
       setRollbackMap(rb);

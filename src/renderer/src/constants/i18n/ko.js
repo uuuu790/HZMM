@@ -51,6 +51,7 @@ export default {
   "errorFileInUse": "게임 또는 다른 프로그램이 이 모드 파일을 사용 중입니다. 게임을 종료한 후 다시 시도하세요.",
   "errorArchiveOnlyUe4ss": "이 파일은 모드가 아니라 UE4SS 자체입니다. 홈의 'UE4SS 엔진'에서 UE4SS를 설치하거나 업데이트하세요.",
   "errorUe4ssRequired": "이 모드에는 UE4SS가 필요합니다. 먼저 홈의 'UE4SS 엔진'에서 설치하세요.",
+  "installUe4ss": "UE4SS 설치",
   "errorInstallIncomplete": "HZMM이 이 압축 파일의 파일 위치를 알 수 없어 이전 버전으로 되돌렸습니다. 모드 페이지의 설명대로 직접 설치하세요.",
   "errorUpdateNotWritable": "HZMM이 자신의 프로그램 파일을 덮어쓸 수 없어 새 버전이 설치되지 않았습니다. 새 버전을 직접 다운로드한 뒤 그 파일을 대신 사용하세요.",
   "errorUpdateCopyFailed": "새 버전이 설치되지 않아 지금 실행 중인 것은 기존 버전 그대로입니다. 다시 업데이트해 보고, 그래도 안 되면 새 버전을 직접 다운로드하세요.",

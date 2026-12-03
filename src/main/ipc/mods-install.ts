@@ -53,21 +53,66 @@ function copyDirSync(src: string, dest: string): void {
   }
 }
 
+// Copy into `to` every file of `from` that `to` lacks (folders made as needed).
+function copyMissingInto(from: string, to: string): void {
+  fs.mkdirSync(to, { recursive: true })
+  for (const entry of fs.readdirSync(from)) {
+    const src = path.join(from, entry)
+    const dest = path.join(to, entry)
+    if (fs.statSync(src).isDirectory()) copyMissingInto(src, dest)
+    else if (!fs.existsSync(dest)) fs.copyFileSync(src, dest)
+  }
+}
+
 // renameSync throws EXDEV across volumes (e.g. game on D:, %APPDATA% on C:).
 // Fall back to copy + remove so the rotate-on-overwrite flow works regardless
 // of which drive the user installs HumanitZ on.
-function moveAcrossVolume(src: string, dest: string): void {
+//
+// Copy + remove is not one step the way a rename is, so it is made to end like
+// one: either `src` is at `dest`, or it throws with `src` as it was and nothing
+// at `dest`. A folder can be copied whole and still refuse to go — a dll in it
+// that the running game has loaded can be read but not deleted — after other
+// files of it are already gone. The copy is whole by then, so what went missing
+// is put back from it before the error goes on. (Callers record a move only
+// once it returned: the copy of a move that threw is nobody's, and was being
+// deleted with the backup folder while the source sat there half empty.)
+//
+// `leaveSource`: for moving a backup back into place — once the copy is whole
+// the files are home, and a source that won't go is only a leftover.
+function moveAcrossVolume(src: string, dest: string, { leaveSource = false }: { leaveSource?: boolean } = {}): void {
   try {
     fs.renameSync(src, dest)
+    return
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
-    if (fs.statSync(src).isDirectory()) {
-      copyDirSync(src, dest)
-      fs.rmSync(src, { recursive: true, force: true })
-    } else {
-      fs.copyFileSync(src, dest)
-      fs.unlinkSync(src)
+  }
+  const isDir = fs.statSync(src).isDirectory()
+  try {
+    if (isDir) copyDirSync(src, dest)
+    else fs.copyFileSync(src, dest)
+  } catch (err) {
+    // A partial copy (disk full) is not a backup of anything.
+    try { fs.rmSync(dest, { recursive: true, force: true }) } catch { /* best-effort */ }
+    throw err
+  }
+  try {
+    if (isDir) fs.rmSync(src, { recursive: true, force: true })
+    else fs.unlinkSync(src)
+  } catch (err) {
+    if (leaveSource) {
+      logger.warn(`Moved ${src} to ${dest}, but the source could not be removed: ${(err as Error).message}`)
+      return
     }
+    try {
+      if (isDir) copyMissingInto(dest, src)
+      fs.rmSync(dest, { recursive: true, force: true })
+    } catch (backErr) {
+      // The whole copy stays where it is, and the caller is told: it may hold
+      // the only copy of what the source lost.
+      (err as InstallError).copyKeptAt = dest
+      logger.error(`Could not put ${src} back together after a failed move (a whole copy is at ${dest}): ${(backErr as Error).message}`)
+    }
+    throw err
   }
 }
 
@@ -485,7 +530,7 @@ function restoreFromBackup(moved: readonly MovedFile[]): MovedFile[] {
         if (fs.statSync(from).isDirectory()) fs.rmSync(from, { recursive: true, force: true })
         else fs.unlinkSync(from)
       }
-      moveAcrossVolume(to, from)
+      moveAcrossVolume(to, from, { leaveSource: true })
     } catch (err) {
       logger.error(`Rollback failed for ${from}: ${(err as Error).message}`)
       failed.push({ from, to })
@@ -527,7 +572,10 @@ async function withRollback<T>(gamePath: string, mods: readonly ModRef[] | null 
       removeLandedPartials(gamePath, mods, moved, before, plan)
     }
     const failedRestores = restoreFromBackup(moved)
-    if (failedRestores.length === 0) {
+    // A move that failed and could not be undone left its whole copy in
+    // backupRoot without an entry in `moved` (moveAcrossVolume).
+    const strandedCopy = (err as InstallError).copyKeptAt
+    if (failedRestores.length === 0 && !strandedCopy) {
       try { fs.rmSync(backupRoot, { recursive: true, force: true }) } catch { /* best-effort */ }
     } else {
       // Some originals couldn't be put back — their only copy is still in
@@ -599,16 +647,22 @@ async function installModsLocked(filePaths: string[], mainWindow: MainWindow): P
   const gamePath = configStore.get('gamePath')
   if (!gamePath) throw new Error('Game path not set')
 
-  // null only when the game folder itself is gone — the fs calls below then
-  // throw, as they always did.
-  const paksPath = getPaksPath(gamePath) as string
+  // null when the folder set as the game's is not (or no longer) a HumanitZ
+  // install: nothing is installed into such a folder.
+  const paksPath = getPaksPath(gamePath)
+  if (!paksPath) throw new Error('GAME_FOLDER_INVALID')
   const installed: InstalledArchive[] = []
   let thrown: InstallError | null = null
+  // The file being installed and, once known, its type: a failure is logged with both.
+  let currentFile = ''
+  let currentType = ''
   modsFolderRecreated = false
 
   try {
   for (const filePath of filePaths) {
     const ext = path.extname(filePath).toLowerCase()
+    currentFile = path.basename(filePath)
+    currentType = ext === '.pak' ? 'pak-only' : ''
 
     if (ext === '.pak') {
       const name = path.basename(filePath).replace(/\.(pak|pak\.disabled)$/i, '').replace(/_P$/, '')
@@ -636,6 +690,7 @@ async function installModsLocked(filePaths: string[], mainWindow: MainWindow): P
 
       const analysis = await extractFn(filePath, null, true)
       const { type } = analysis
+      currentType = type
       const gameLayout = type === 'game-structure' || !!analysis.hasGameStructure
       const archiveMods = analysis.mods || []
       const bundled = analysis.bundledUe4ssEntries || []
@@ -815,6 +870,9 @@ async function installModsLocked(filePaths: string[], mainWindow: MainWindow): P
   }
   } catch (err) {
     thrown = err as InstallError
+    // The player only sees a toast; without this line a problem report's log
+    // can't tell which file did not install.
+    logger.warn(`Mod install failed: ${currentFile}${currentType ? ` (type: ${currentType})` : ''}: ${(err as Error)?.message ?? String(err)}`)
   } finally {
     // Always refresh cache + notify renderer, even on partial failure,
     // so the UI reflects what actually landed on disk.
@@ -835,4 +893,4 @@ async function installModsLocked(filePaths: string[], mainWindow: MainWindow): P
   return installed
 }
 
-export { installMods, copyDirSync, withRollback, serializeModWrite, cleanupStaleRollback }
+export { installMods, copyDirSync, moveAcrossVolume, withRollback, serializeModWrite, cleanupStaleRollback }

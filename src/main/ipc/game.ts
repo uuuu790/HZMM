@@ -2,13 +2,13 @@ import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'ele
 import fs from 'fs'
 import path from 'path'
 import { spawn } from 'child_process'
-import { detectGamePath, getPaksPath, getAllPaksPaths, getUe4ssModsPath, getGameExe, getGameVersion, getGameVersionCached, isSteamGame, HUMANITZ_APP_ID } from '../services/steam-detector'
+import { detectGamePath, isGameFolder, getPaksPath, getAllPaksPaths, getUe4ssModsPath, getGameExe, getGameVersion, getGameVersionCached, isSteamGame, HUMANITZ_APP_ID } from '../services/steam-detector'
 import configStore from '../services/config-store'
 import { isGameRunning } from '../services/process-detector'
 import { assertSafeSegment } from '../services/path-safety'
 import { serializeModWrite } from './mods-install'
 import { scanMods, invalidateCache } from './mods-scan'
-import { syncUe4ssModRegistry } from './mods-registry'
+import { syncUe4ssModRegistry, readUe4ssEnabledNames, isUe4ssModEnabled, setUe4ssModEnabled } from './mods-registry'
 import logger from '../services/logger'
 import type { PakLocations } from './mods-order'
 import type { ScannedMod, VanillaEntry } from './types'
@@ -62,6 +62,9 @@ const VANILLA_RESTORE_GRACE_MS = 2 * 60 * 1000
 // skipped so one locked file can't abort the vanilla launch.
 export function disableModsOnDisk({ paksPaths, ue4ssModsPath }: PakLocations, mods: ScannedMod[] | null | undefined): VanillaEntry[] {
   const disabled: VanillaEntry[] = []
+  // Read once, before any of it is rewritten below: each mod's own entry is
+  // all a switch-off changes.
+  const registryEnabled = ue4ssModsPath ? readUe4ssEnabledNames(ue4ssModsPath) : new Set<string>()
   for (const mod of Array.isArray(mods) ? mods : []) {
     if (!mod || !mod.enabled || !mod.filename) continue
     try { assertSafeSegment('filename', mod.filename) } catch { continue }
@@ -75,11 +78,13 @@ export function disableModsOnDisk({ paksPaths, ue4ssModsPath }: PakLocations, mo
           break
         }
       } else if (mod.type === 'UE4SS' && ue4ssModsPath) {
-        const enabledFile = path.join(ue4ssModsPath, mod.filename, 'enabled.txt')
-        if (!fs.existsSync(enabledFile)) continue
-        fs.unlinkSync(enabledFile)
-        syncUe4ssModRegistry(ue4ssModsPath, mod.filename, false)
-        disabled.push({ type: 'UE4SS', filename: mod.filename })
+        // A mod is on by its marker or by the registry alone (one installed
+        // by hand): either way it has to be off for a vanilla launch. Whether
+        // it had a marker is kept, so the restore puts back exactly that.
+        const hadMarker = fs.existsSync(path.join(ue4ssModsPath, mod.filename, 'enabled.txt'))
+        if (!hadMarker && !registryEnabled.has(mod.filename)) continue
+        setUe4ssModEnabled(ue4ssModsPath, mod.filename, false)
+        disabled.push(hadMarker ? { type: 'UE4SS', filename: mod.filename } : { type: 'UE4SS', filename: mod.filename, marker: false })
       }
     } catch (err) {
       logger.warn(`Vanilla launch: could not disable ${mod.filename}: ${(err as Error).message}`)
@@ -106,9 +111,12 @@ export function restoreModsOnDisk({ paksPaths, ue4ssModsPath }: PakLocations, en
       } else if (entry.type === 'UE4SS' && ue4ssModsPath) {
         const modDir = path.join(ue4ssModsPath, entry.filename)
         if (!fs.existsSync(modDir)) continue
-        const enabledFile = path.join(modDir, 'enabled.txt')
-        if (!fs.existsSync(enabledFile)) fs.writeFileSync(enabledFile, '', 'utf-8')
-        syncUe4ssModRegistry(ue4ssModsPath, entry.filename, true)
+        // A mod that was on through the registry alone goes back on there,
+        // without a marker it never had.
+        if (entry.marker === false) syncUe4ssModRegistry(ue4ssModsPath, entry.filename, true)
+        // The registry could not be written (read-only, open elsewhere): the
+        // marker brings the mod back on all the same.
+        if (entry.marker !== false || !isUe4ssModEnabled(ue4ssModsPath, entry.filename)) setUe4ssModEnabled(ue4ssModsPath, entry.filename, true)
         restored++
       }
     } catch (err) {
@@ -176,25 +184,22 @@ function registerGameIpc(): void {
     if (/^[\\/]{2}/.test(gamePath)) return { valid: false, reason: 'not-game-folder' }
     if (!fs.existsSync(gamePath)) return { valid: false, reason: 'path-not-found' }
 
-    // Readdir can throw on permission / transient filesystem errors — fold
-    // those into a user-facing "not-game-folder" response instead of a
-    // stack trace back to the renderer.
-    const readSafe = (p: string): string[] | null => { try { return fs.readdirSync(p) } catch { return null } }
-    const entries = readSafe(gamePath)
-    if (!entries) return { valid: false, reason: 'not-game-folder' }
-
-    // Check if this is the game root (has exe) or user selected a subfolder
-    const hasExe = entries.some(f => f.toLowerCase().endsWith('.exe') && !f.toLowerCase().includes('crash') && !f.toLowerCase().includes('unins'))
-    const hasContentFolder = fs.existsSync(path.join(gamePath, 'HumanitZ', 'Content'))
-
-    if (!hasExe && !hasContentFolder) {
-      // Maybe they selected the parent or a wrong folder entirely
-      // Try checking if HumanitZ is a subfolder
+    // The game's folder is known by the game's content in it (isGameFolder).
+    // "It has an exe" used to be enough, which nearly any folder passes: with
+    // a downloads folder set as the game, mods were installed into it (and
+    // reported as installed) and Launch started whatever exe sat there.
+    if (!isGameFolder(gamePath)) {
+      // One level off is a common slip — the folder above the game
+      // (steamapps/common) or one inside it (the inner HumanitZ folder, Paks,
+      // ~mods): point the window at the game folder itself, which it then sets.
       const sub = path.join(gamePath, 'HumanitZ')
-      const subEntries = readSafe(sub)
-      if (subEntries && subEntries.some(f => f.toLowerCase().endsWith('.exe'))) {
-        // They selected steamapps/common instead of the game folder
-        return { valid: false, reason: 'select-subfolder', suggestion: sub }
+      if (isGameFolder(sub)) return { valid: false, reason: 'select-subfolder', suggestion: sub }
+      let above = path.dirname(path.resolve(gamePath))
+      for (let i = 0; i < 6; i++) {
+        if (isGameFolder(above)) return { valid: false, reason: 'select-subfolder', suggestion: above }
+        const next = path.dirname(above)
+        if (next === above) break
+        above = next
       }
       return { valid: false, reason: 'not-game-folder' }
     }

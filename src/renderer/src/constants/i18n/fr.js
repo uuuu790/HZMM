@@ -51,6 +51,7 @@ export default {
   "errorFileInUse": "Le jeu ou un autre programme utilise ce fichier de mod. Fermez le jeu, puis réessayez.",
   "errorArchiveOnlyUe4ss": "Ce fichier contient UE4SS lui-même, pas un mod. Installez ou mettez à jour UE4SS depuis « Moteur UE4SS » sur la page Accueil.",
   "errorUe4ssRequired": "Ce mod nécessite UE4SS. Installez-le d’abord depuis « Moteur UE4SS » sur la page Accueil.",
+  "installUe4ss": "Installer UE4SS",
   "errorInstallIncomplete": "HZMM n’a pas pu déterminer où vont les fichiers de cette archive ; votre version précédente a été remise en place. Installez-la à la main comme l’indique sa page.",
   "errorUpdateNotWritable": "HZMM ne peut pas écraser son propre fichier programme, la nouvelle version n’a donc pas été installée. Téléchargez vous-même la nouvelle version et utilisez ce fichier à la place.",
   "errorUpdateCopyFailed": "La nouvelle version n’a pas été installée : c’est toujours la version que vous aviez. Réessayez la mise à jour ; si elle échoue encore, téléchargez vous-même la nouvelle version.",

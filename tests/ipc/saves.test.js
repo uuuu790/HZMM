@@ -778,6 +778,97 @@ describe('saves:restore-backup', () => {
   })
 })
 
+// Review 2026-12-03 (Codex), finding 1. The list took a row's path from the
+// row's backup.json when that named one, and Delete accepted the backups
+// folder itself: one row with an edited record could delete every backup.
+describe('which folder a backup row stands for', () => {
+  /** Two backups of a world, the second with a record that names another folder as its own. */
+  function twoBackupsOneLying(claimedPath) {
+    makeOld()
+    const first = call('saves:backup', ['old'])
+    put('Save_old.sav', 'OLD main, later')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(Date.now() + 5000))
+    const second = call('saves:backup', ['old'])
+    vi.useRealTimers()
+    const record = path.join(second.path, 'backup.json')
+    fs.writeFileSync(record, JSON.stringify({ ...JSON.parse(fs.readFileSync(record, 'utf8')), path: claimedPath(first), name: 'something else', legacy: true }))
+    return { first, second }
+  }
+
+  it('the list gives each row its own folder, whatever its record says', () => {
+    const { first, second } = twoBackupsOneLying(() => backupsDir)
+    const rows = call('saves:list-backups')
+    expect(rows.map(r => r.path).sort()).toEqual([first.path, second.path].sort())
+    expect(rows.map(r => r.name).sort()).toEqual(manualBackups())
+    expect(rows.every(r => r.legacy === false)).toBe(true)
+    // The rest of the record still comes through.
+    expect(rows.every(r => r.version === 2 && Array.isArray(r.worlds))).toBe(true)
+  })
+
+  it.each([
+    ['the backups folder itself', () => backupsDir],
+    ['another backup', (first) => first.path],
+  ])('deleting the row whose record names %s deletes that row only', (_what, claimedPath) => {
+    const { first, second } = twoBackupsOneLying(claimedPath)
+    const row = call('saves:list-backups').find(r => r.path === second.path)
+
+    expect(call('saves:delete-backup', row.path)).toBe(true)
+
+    expect(manualBackups()).toEqual([path.basename(first.path)])
+    expect(read('worlds/old/Save_old.sav', first.path)).toBe('OLD main')
+  })
+
+  it('Delete only ever takes one backup folder', () => {
+    makeOld()
+    const backup = call('saves:backup', ['old'])
+    fs.mkdirSync(path.join(backupsDir, 'notes'), { recursive: true })
+    fs.writeFileSync(path.join(backupsDir, 'save_backup_a_file.zip'), 'a file the player keeps here')
+    const refused = [
+      path.join(backupsDir, 'save_backup_a_file.zip'),
+      backupsDir,
+      backupsDir + path.sep,
+      path.join(backup.path, '..'),
+      path.join(backup.path, 'worlds'),
+      path.join(backup.path, 'worlds', 'old'),
+      path.join(backup.path, 'backup.json'),
+      path.join(backupsDir, 'notes'),
+      path.join(backupsDir, 'save_backup_never_made'),
+      store.dir,
+      root,
+      '',
+      null,
+      42,
+    ]
+    for (const target of refused) expect(call('saves:delete-backup', target), String(target)).toBe(false)
+    expect(manualBackups()).toEqual([path.basename(backup.path), 'save_backup_a_file.zip'])
+    expect(tree(backup.path)).toEqual(['backup.json', ...OLD_FILES.map(f => `worlds/old/${f}`)].sort())
+    expect(fs.existsSync(path.join(backupsDir, 'notes'))).toBe(true)
+    expect(fs.existsSync(path.join(backupsDir, 'save_backup_a_file.zip'))).toBe(true)
+
+    // The folder itself, however the path is spelled.
+    expect(call('saves:delete-backup', onWindows ? backup.path.toUpperCase() : backup.path)).toBe(true)
+    expect(manualBackups()).toEqual(['save_backup_a_file.zip'])
+  })
+
+  it('Restore takes one backup folder too: not the backups folder, nor a folder inside a backup', () => {
+    makeOld()
+    const backup = call('saves:backup', ['old'])
+    // A whole backup planted inside another one's folder.
+    const nested = path.join(backup.path, 'save_backup_nested')
+    const copy = path.join(root, 'copy-of-backup')
+    fs.cpSync(backup.path, copy, { recursive: true })
+    fs.renameSync(copy, nested)
+    put('Save_old.sav', 'OLD main, later')
+
+    for (const target of [backupsDir, nested, path.join(backup.path, 'worlds')]) {
+      expect(outcome(() => call('saves:restore-backup', target)).message, target).toBe('Invalid backup path')
+    }
+    expect(read('Save_old.sav')).toBe('OLD main, later')
+    expect(autoBackups()).toEqual([])
+  })
+})
+
 describe('worlds that are awkward on disk', () => {
   const warnings = () => log.lines.filter(([level]) => level === 'warn').map(([, m]) => m)
   /** The folder of `world` is there but cannot be listed. */

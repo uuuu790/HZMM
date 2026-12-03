@@ -103,6 +103,18 @@ function isSteamGame(gamePath: string | null | undefined): boolean {
   return false
 }
 
+// Whether a folder is a HumanitZ install: it holds the game's content folder,
+// <folder>/HumanitZ/Content. An exe in the folder says nothing — a downloads
+// folder has one too, and taken for the game it had mods "installed" into it
+// and its exe started by Launch.
+function isGameFolder(gamePath: string): boolean {
+  try {
+    return fs.statSync(join(gamePath, 'HumanitZ', 'Content')).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 function getPaksPath(gamePath: string): string | null {
   // HumanitZ UE 結構：<Game>/<GameName>/Content/Paks/
   // 安裝用：優先回傳 ~mods，其次 Paks 根目錄
@@ -117,9 +129,12 @@ function getPaksPath(gamePath: string): string | null {
     if (fs.existsSync(p)) return p
   }
 
-  // Fallback: 在正確的 UE 結構下建立 Paks 目錄
-  const defaultPaks = join(gamePath, 'HumanitZ', 'Content', 'Paks')
-  if (fs.existsSync(gamePath)) {
+  // Fallback: 在正確的 UE 結構下建立 Paks 目錄 — in a game folder only. A
+  // folder that isn't one (the game was moved or removed, or a wrong folder
+  // was set by an earlier version) gets no HumanitZ tree made in it: an
+  // install there would report success and reach no game.
+  if (isGameFolder(gamePath)) {
+    const defaultPaks = join(gamePath, 'HumanitZ', 'Content', 'Paks')
     fs.mkdirSync(defaultPaks, { recursive: true })
     return defaultPaks
   }
@@ -342,4 +357,4 @@ async function getGameVersion(gamePath: string | null | undefined): Promise<Game
   return null
 }
 
-export { detectGamePath, getPaksPath, getAllPaksPaths, listPaksDirs, getGameExe, getUe4ssCoreDir, getUe4ssModsPath, getGameVersion, getGameVersionCached, isSteamGame, HUMANITZ_APP_ID }
+export { detectGamePath, isGameFolder, getPaksPath, getAllPaksPaths, listPaksDirs, getGameExe, getUe4ssCoreDir, getUe4ssModsPath, getGameVersion, getGameVersionCached, isSteamGame, HUMANITZ_APP_ID }

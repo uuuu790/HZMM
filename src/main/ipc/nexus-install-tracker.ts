@@ -167,6 +167,41 @@ export function selectReceiptForUpdate(
   return list.length === 1 ? list[0] : null
 }
 
+// PURE: the receipt of what is installed NOW in place of a saved version — the
+// one a rollback takes out. A mod page can host several independent files with
+// a receipt each, so "the first receipt of this page" would take a sibling
+// file's paks out instead (and nothing holds a copy of those). In order:
+//   1. the receipt of the Nexus file the snapshot was replaced by, when the
+//      snapshot says which (written since 1.7.6);
+//   2. the receipt that tracks any of the snapshot's own files;
+//   3. for a snapshot that does not say what replaced it (made before 1.7.6):
+//      a lone receipt of the page (the new version renamed its files).
+// null when nothing installed is known to be its successor — the page has no
+// receipt, or the snapshot names a successor that is not installed any more
+// (whatever else of the page is installed is a sibling file, and stays): the
+// rollback then only puts the saved files back. Throws when several receipts
+// could be meant — before anything on disk is touched.
+export function selectReceiptForRollback(
+  receipts: Receipts,
+  modId: number,
+  snapshot: { supersededBy?: number | null; localMods: ReadonlyArray<Partial<LocalModRef>> },
+): NexusInstallReceipt | null {
+  const list = (Array.isArray(receipts) ? receipts : []).filter(r => r && r.modId === modId)
+  if (list.length === 0) return null
+  if (snapshot.supersededBy != null) {
+    const successor = list.find(r => (r.fileId ?? null) === snapshot.supersededBy)
+    if (successor) return successor
+  }
+  const sameFiles = list.filter(r => Array.isArray(r.localMods)
+    && r.localMods.some(lm => lm && snapshot.localMods.some(mine => sameLocalMod(mine, lm))))
+  if (sameFiles.length === 1) return sameFiles[0]
+  if (sameFiles.length === 0) {
+    if (snapshot.supersededBy != null) return null
+    if (list.length === 1) return list[0]
+  }
+  throw new Error('Several files of this mod page are installed and it cannot be told which one this saved version belongs to — nothing was changed')
+}
+
 // Manually associate a local mod with a Nexus mod page ("claim" a hand-
 // installed mod so the update checker covers it). Pure: returns the new
 // receipts array. Merging into an existing receipt only ADDS the localMod;

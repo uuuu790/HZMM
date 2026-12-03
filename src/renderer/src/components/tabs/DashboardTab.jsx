@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Puzzle, Package, AlertTriangle, DownloadCloud, RefreshCw, CheckCircle, UploadCloud, ArrowUpCircle, ShieldCheck, Save, ChevronRight, Wrench } from 'lucide-react'
 import AnimatedNumber from '../common/AnimatedNumber'
 
@@ -26,6 +27,7 @@ export default function DashboardTab({
   ue4ssProgress,
   ue4ssVersion,
   isProcessing,
+  ue4ssCardCallout = false,
   handleUe4ssAction,
   handleUe4ssManualInstall,
   handleInstallWithPreview,
@@ -37,6 +39,12 @@ export default function DashboardTab({
   handleBackup,
   onOpenModules,
 }) {
+  // A toast sent the player here for UE4SS: make sure its card is on screen.
+  const ue4ssCardRef = useRef(null);
+  useEffect(() => {
+    if (ue4ssCardCallout) ue4ssCardRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [ue4ssCardCallout]);
+
   // Local-zip fallback entry: same subtle icon button in both actionable
   // states, tooltip carries the explanation.
   const manualInstallButton = (
@@ -53,8 +61,9 @@ export default function DashboardTab({
     <div className="flex flex-col gap-4 animate-zoom-in duration-500">
 
       {/* UE4SS Engine Status */}
-      <div className={`
+      <div ref={ue4ssCardRef} data-ue4ss-card className={`
         relative overflow-hidden border rounded-full py-4 px-6 md:px-8 flex items-center gap-5 shadow-sm transition-all duration-700 hover:shadow-md hover:-translate-y-0.5
+        ${ue4ssCardCallout ? 'animate-card-callout' : ''}
         ${isProcessing ? '' :
           ue4ssStatus === 'uninstalled' ? 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-white/10' :
           ue4ssStatus === 'update' ? 'bg-amber-50/80 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/50' :

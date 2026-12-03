@@ -181,6 +181,45 @@ describe('UE4SS installed but its Mods folder gone', () => {
   })
 })
 
+// Reports FXS6-GCB7 / 227F-X7QG (2026-12-03): a player without UE4SS installed
+// three pak-only archives and one that needs UE4SS. The log listed the three
+// and said nothing about the fourth, so the report could not name it.
+describe('an install that fails', () => {
+  // The shape of the archive it most likely was: a Lua mod folder beside a pak.
+  const LUA_MOD_WITH_PAK = {
+    'VehicleStorageMod/Scripts/main.lua': 'storage main',
+    'VehicleStorageMod/enabled.txt': '',
+    'VehicleStorageScrollbar_P.pak': 'SCROLLBAR PAK',
+  }
+  const lastLogLine = async () => (await import('../../src/main/services/logger')).default.readRecent(1)[0]
+
+  it('is logged with the file, its type and the reason', async () => {
+    await expect(installMods([makeZip('needs-ue4ss', LUA_MOD_WITH_PAK)], null)).rejects.toThrow('Please install UE4SS first')
+
+    expect(await lastLogLine()).toContain('[WARN] Mod install failed: needs-ue4ss.zip (type: hybrid): UE4SS Mods folder not found. Please install UE4SS first.')
+    expect(exists('HumanitZ/Content/Paks/VehicleStorageScrollbar_P.pak')).toBe(false)
+    expect(exists('HumanitZ/Content/Paks/~mods/VehicleStorageScrollbar_P.pak')).toBe(false)
+  })
+
+  it('names the file that failed, not the ones installed before it', async () => {
+    const pak = path.join(root, 'Fine_P.pak')
+    fs.writeFileSync(pak, 'FINE')
+    await expect(installMods([pak, makeZip('needs-ue4ss', PLAIN_LUA_MOD)], null)).rejects.toThrow('Please install UE4SS first')
+
+    const line = await lastLogLine()
+    expect(line).toContain('Mod install failed: needs-ue4ss.zip')
+    expect(line).not.toContain('Fine_P.pak')
+  })
+
+  it('a file that is not an archive at all is logged without a type', async () => {
+    const fake = path.join(root, 'broken.zip')
+    fs.writeFileSync(fake, 'this is not a zip')
+    await expect(installMods([fake], null)).rejects.toThrow('not a valid zip/rar/7z archive')
+
+    expect(await lastLogLine()).toContain('[WARN] Mod install failed: broken.zip: broken.zip is not a valid zip/rar/7z archive')
+  })
+})
+
 // Review 2026-11-29 (Codex): the findings on the fixes above.
 describe('review: game-layout packs and the Mods folder UE4SS reads', () => {
   const CAMERA_UPDATE = {

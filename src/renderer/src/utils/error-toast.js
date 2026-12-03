@@ -1,4 +1,5 @@
 import { reportToastOptions } from './report-bridge';
+import { ue4ssCardToastOptions } from './ue4ss-card-bridge';
 
 // HZMM's own update (main/ipc/app-update.ts):
 // - UPDATE_EXE_NOT_WRITABLE: the program file can't be made writable, so the
@@ -40,9 +41,12 @@ const PLAIN_ERRORS = [
     fallback: 'This file holds UE4SS itself, not a mod. Install or update UE4SS from the UE4SS Engine card on the Home page.',
   },
   {
+    // Nothing to report here: the player's next step is the UE4SS Engine card,
+    // so the toast's button goes there.
     test: /UE4SS Mods folder not found/i,
     key: 'errorUe4ssRequired',
     fallback: 'This mod needs UE4SS. Install it from the UE4SS Engine card on the Home page first.',
+    goToUe4ssCard: true,
   },
   {
     // UE4SS repaired, the player's registry entries kept beside it for the next try.
@@ -55,6 +59,14 @@ const PLAIN_ERRORS = [
     test: /\bINSTALL_INCOMPLETE\b/,
     key: 'errorInstallIncomplete',
     fallback: 'HZMM couldn\'t tell where this archive\'s files go, so your previous version was put back. Install it by hand as its mod page describes.',
+  },
+  {
+    // The folder set as the game's is not a HumanitZ install (the game was
+    // moved or removed, or an earlier version accepted a wrong folder):
+    // nothing is installed into it. Same sentence as choosing such a folder.
+    test: /\bGAME_FOLDER_INVALID\b/,
+    key: 'pathInvalid',
+    fallback: 'Selected folder is not a valid HumanitZ game directory',
   },
 ];
 
@@ -79,8 +91,11 @@ export function friendlyUpdateErrorText(t, err) {
 }
 
 /** A failed install / update toast with "Report this problem": the toast shows
- *  the readable error, the report keeps the raw one. */
+ *  the readable error, the report keeps the raw one. An error whose fix is
+ *  installing UE4SS gets "Install UE4SS" in its place. */
 export function showErrorToast(addToast, t, prefix, err) {
   const raw = rawText(err);
-  addToast(`${prefix}: ${friendlyErrorText(t, raw)}`, 'error', reportToastOptions(t, `${prefix}: ${raw}`));
+  const plain = PLAIN_ERRORS.find(p => p.test.test(raw));
+  const options = plain?.goToUe4ssCard ? ue4ssCardToastOptions(t) : reportToastOptions(t, `${prefix}: ${raw}`);
+  addToast(`${prefix}: ${friendlyErrorText(t, raw)}`, 'error', options);
 }
