@@ -1,6 +1,6 @@
 {
   "name": "hzmm-app",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "HumanitZ Mod Manager",
   "main": "./out/main/index.js",
   "scripts": {
