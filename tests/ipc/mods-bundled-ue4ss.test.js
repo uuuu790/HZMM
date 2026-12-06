@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { path7za } from '7zip-bin'
+import { sevenZipPath } from '../../src/main/services/seven-zip'
 
 // Report 7TF7-7TAT (2026-11-29). A pack that ships a whole UE4SS beside the
 // mod used to overwrite the player's UE4SS (a game-layout pack was extracted
@@ -47,7 +47,7 @@ function makeZip(name, files) {
   const src = path.join(root, `src-${name}`)
   for (const [rel, content] of Object.entries(files)) write(src, rel, content)
   const zip = path.join(root, `${name}.zip`)
-  execFileSync(path7za, ['a', '-tzip', zip, '*'], { cwd: src })
+  execFileSync(sevenZipPath(), ['a', '-tzip', zip, '*'], { cwd: src })
   return zip
 }
 
@@ -617,7 +617,7 @@ describe('third review: what a failed or misread install leaves', () => {
     for (const [rel, content] of Object.entries(MANUAL_INSTALL_PACK)) write(src, rel, content)
     fs.mkdirSync(path.join(src, 'HumanitZ', 'Binaries', 'Win64', 'ue4ss', 'Mods', 'HZ_Camera', 'presets'), { recursive: true })
     const zip = path.join(root, 'presets.zip')
-    execFileSync(path7za, ['a', '-tzip', zip, '*'], { cwd: src })
+    execFileSync(sevenZipPath(), ['a', '-tzip', zip, '*'], { cwd: src })
     await installMods([zip], null)
 
     expect(fs.statSync(path.join(game, ...`${core}/Mods/HZ_Camera/presets`.split('/'))).isDirectory()).toBe(true)

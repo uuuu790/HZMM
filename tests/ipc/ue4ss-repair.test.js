@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { path7za } from '7zip-bin'
+import { sevenZipPath } from '../../src/main/services/seven-zip'
 
 // Reports 7TF7-7TAT and VHXQ-VDQM (2026-11-29/30): UE4SS.dll was there but its
 // Mods folder was gone. HZMM now recreates Mods to install into, but the
@@ -44,7 +44,7 @@ function makeZip(name, files) {
   const src = path.join(root, `src-${name}`)
   for (const [rel, content] of Object.entries(files)) write(src, rel, content)
   const zip = path.join(root, `${name}.zip`)
-  execFileSync(path7za, ['a', '-tzip', zip, '*'], { cwd: src })
+  execFileSync(sevenZipPath(), ['a', '-tzip', zip, '*'], { cwd: src })
   return zip
 }
 

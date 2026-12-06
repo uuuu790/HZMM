@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { path7za } from '7zip-bin'
+import { sevenZipPath } from '../../src/main/services/seven-zip'
 
 // Nexus report (mods/82, 2026-11-26): paks inside a subfolder of Content/Paks
 // (e.g. Paks/mods/) load in game — UE4 walks Paks recursively — but HZMM only
@@ -131,7 +131,7 @@ describe('paks in subfolders — the player flow', () => {
     fs.mkdirSync(path.dirname(path.join(src, pakRel)), { recursive: true })
     fs.writeFileSync(path.join(src, pakRel), 'NESTED')
     const zip = path.join(root, 'Nested.zip')
-    execFileSync(path7za, ['a', '-tzip', zip, 'HumanitZ'], { cwd: src })
+    execFileSync(sevenZipPath(), ['a', '-tzip', zip, 'HumanitZ'], { cwd: src })
 
     const installed = await installMods([zip], null)
     expect(installed[0].type).toBe('game-structure')

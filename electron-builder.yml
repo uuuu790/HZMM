@@ -9,18 +9,6 @@ directories:
 files:
   - out/**
   - package.json
-  # 7zip-bin carries 7za for every platform; HZMM only ever runs the Windows
-  # x64 one (7zip-bin picks by process.platform/arch, and an x64 build reports
-  # x64 even emulated on ARM). The rest is ~10 MB the portable launcher would
-  # unpack on every start. An arm64 or ia32 build needs its folder back.
-  - "!**/node_modules/7zip-bin/linux/**"
-  - "!**/node_modules/7zip-bin/mac/**"
-  - "!**/node_modules/7zip-bin/win/arm64/**"
-  - "!**/node_modules/7zip-bin/win/ia32/**"
-# 7za.exe must live outside app.asar to be spawnable (archive.js swaps
-# app.asar -> app.asar.unpacked when resolving the binary path).
-asarUnpack:
-  - node_modules/7zip-bin/**
 win:
   target:
     - portable
@@ -51,4 +39,12 @@ portable:
 extraResources:
   - from: resources/icon.ico
     to: icon.ico
+  # The 7za.exe HZMM opens .7z mods with, and the license it ships under
+  # (resources/7zip/README.md). Next to app.asar it is a plain file Windows
+  # can run; src/main/services/seven-zip.ts looks for it there.
+  - from: resources/7zip
+    to: 7zip
+    filter:
+      - 7za.exe
+      - License.txt
 forceCodeSigning: false

@@ -6,6 +6,8 @@ dist/
 out/
 .vite/
 *.exe
+# ...except the 7-Zip HZMM ships (resources/7zip/README.md)
+!resources/7zip/7za.exe
 *.asar
 
 # Test artifacts
