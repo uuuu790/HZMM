@@ -19,6 +19,9 @@ export function useAppInit({ addToast, t, refreshMods }) {
   const [ue4ssStatus, setUe4ssStatus] = useState('uninstalled');
   const [ue4ssProgress, setUe4ssProgress] = useState(0);
   const [ue4ssVersion, setUe4ssVersion] = useState(null);
+  // Bumped whenever the player's action or a repair notice sets the status:
+  // the start-up comparison with GitHub, answered later, must not undo it.
+  const ue4ssActionRef = useRef(0);
 
   // --- Conflict & Log Modals ---
   const [conflictModalOpen, setConflictModalOpen] = useState(false);
@@ -176,6 +179,7 @@ export function useAppInit({ addToast, t, refreshMods }) {
   useEffect(() => {
     if (!window.api?.ue4ss?.onNeedsRepair) return undefined;
     const off = window.api.ue4ss.onNeedsRepair(() => {
+      ue4ssActionRef.current++;
       setUe4ssStatus(s => (s === 'installing' || s === 'updating' ? s : 'repair'));
       addToast(t.toastUe4ssNeedsRepair || 'UE4SS needs a repair: its Mods folder was missing.', 'warning');
     });
@@ -189,6 +193,7 @@ export function useAppInit({ addToast, t, refreshMods }) {
       return;
     }
     const action = ue4ssStatus === 'uninstalled' ? 'install' : 'update';
+    ue4ssActionRef.current++;
     setUe4ssStatus(action === 'install' ? 'installing' : 'updating');
     setUe4ssProgress(0);
     try {
@@ -228,6 +233,7 @@ export function useAppInit({ addToast, t, refreshMods }) {
       return;
     }
     const prevStatus = ue4ssStatus;
+    ue4ssActionRef.current++;
     setUe4ssStatus('installing');
     setUe4ssProgress(100); // no download phase — extract only
     try {
@@ -348,11 +354,21 @@ export function useAppInit({ addToast, t, refreshMods }) {
     const cached = await window.api.game.getVersionCached();
     if (cached) setGameVersion(cached);
 
-    // Run mod scan + UE4SS check in parallel (both local/fast)
+    // Mod scan and UE4SS as the disk has it, in parallel: start-up waits for
+    // these only. The comparison with GitHub's latest release (main asked for
+    // it at launch, so it is usually in already) lands on the card when it
+    // comes: on a network that drops the request instead of refusing it, it
+    // takes the request's whole 10 s timeout. A player's action since then
+    // wins over its answer.
+    const applyUe4ssStatus = (status) => { setUe4ssStatus(status.status); setUe4ssVersion(status.version || null); };
+    const actionsBefore = ue4ssActionRef.current;
     await Promise.all([
       path ? refreshMods() : Promise.resolve(),
-      window.api.ue4ss.getStatus().then(status => { setUe4ssStatus(status.status); setUe4ssVersion(status.version || null); }).catch(() => {}),
+      window.api.ue4ss.getLocalStatus().then(applyUe4ssStatus).catch(() => {}),
     ]);
+    window.api.ue4ss.getStatus()
+      .then(status => { if (ue4ssActionRef.current === actionsBefore) applyUe4ssStatus(status); })
+      .catch(() => {});
 
     // Background: fetch fresh version from Steam API (slow, don't block UI)
     window.api.game.getVersion().then(ver => { if (ver) setGameVersion(ver); }).catch(() => {});

@@ -199,6 +199,7 @@ export interface IpcInvokeMap {
 
   // ue4ss
   'ue4ss:status': () => Ue4ssStatus
+  'ue4ss:local-status': () => Ue4ssStatus
   'ue4ss:install': () => { version: string }
   'ue4ss:update': () => { version: string }
   'ue4ss:install-from-file': () => { canceled: true } | { version: string }
@@ -352,6 +353,7 @@ export interface HzmmApi {
   }
   ue4ss: {
     getStatus: InvokeMethod<'ue4ss:status'>
+    getLocalStatus: InvokeMethod<'ue4ss:local-status'>
     install: InvokeMethod<'ue4ss:install'>
     update: InvokeMethod<'ue4ss:update'>
     installFromFile: InvokeMethod<'ue4ss:install-from-file'>

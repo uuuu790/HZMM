@@ -54,6 +54,20 @@ function paintSplash(): void {
 }
 paintSplash()
 
+// Which splash this launch plays: the full one the first time each version
+// starts, then the short one (the logo formed from the first frame; only the
+// wave and its flight onto the sidebar play). App.jsx stores the version
+// once a full one has played to the end on screen; the version comes from
+// the main process (--hzmm-version), so an update plays the full one again.
+function splashLaunch(): { mode: 'full' | 'short'; version: string } {
+  const arg = process.argv.find(a => a.startsWith('--hzmm-version='))
+  const version = arg ? arg.slice('--hzmm-version='.length) : ''
+  let played: string | null = null
+  try { played = localStorage.getItem('hzmm.splashFull') } catch { /* storage unavailable: the full one */ }
+  return { mode: version && played === version ? 'short' : 'full', version }
+}
+contextBridge.exposeInMainWorld('hzmmSplashLaunch', splashLaunch())
+
 // ipcRenderer.invoke with the channel's argument / result types from the
 // window.api contract (api.d.ts).
 function invoke<C extends keyof IpcInvokeMap>(
@@ -103,6 +117,7 @@ contextBridge.exposeInMainWorld('api', {
   // --- UE4SS 引擎 ---
   ue4ss: {
     getStatus: () => invoke('ue4ss:status'),
+    getLocalStatus: () => invoke('ue4ss:local-status'),
     install: () => invoke('ue4ss:install'),
     update: () => invoke('ue4ss:update'),
     installFromFile: () => invoke('ue4ss:install-from-file'),

@@ -264,8 +264,22 @@ function registerGameIpc(): void {
 // folded into the one-time registerGameIpc() above — otherwise a window rebuilt
 // from the tray gets a dead interval bound to the first (destroyed) window and
 // game-running detection silently stops. Any prior interval is torn down first.
+//
+// Each check starts a tasklist process, so the timer only checks while someone
+// can see the answer: the window shown and not minimized. In the tray or on the
+// taskbar it skips — unless a vanilla-launch set waits for the game to exit —
+// and checks again the moment the window comes back.
 let runningTimer: ReturnType<typeof setInterval> | null = null
 let lastRunning: boolean | null = null
+
+export function shouldPollGameRunning(window: Pick<BrowserWindow, 'isVisible' | 'isMinimized'>, vanillaRestorePending: boolean): boolean {
+  return vanillaRestorePending || (window.isVisible() && !window.isMinimized())
+}
+
+function vanillaRestorePending(): boolean {
+  const pending = configStore.get(VANILLA_RESTORE_KEY, null)
+  return !!pending && Array.isArray(pending.entries) && pending.entries.length > 0
+}
 
 function startGameRunningPolling(mainWindow: BrowserWindow): void {
   if (runningTimer) { clearInterval(runningTimer); runningTimer = null }
@@ -290,13 +304,19 @@ function startGameRunningPolling(mainWindow: BrowserWindow): void {
     lastRunning = running
     mainWindow.webContents.send('game:running', running)
   }
-  runningTimer = setInterval(pushRunning, 5000)
+  runningTimer = setInterval(() => {
+    if (mainWindow.isDestroyed()) return
+    if (shouldPollGameRunning(mainWindow, vanillaRestorePending())) pushRunning()
+  }, 5000)
   pushRunning()
   mainWindow.on('show', () => {
     if (!mainWindow.isDestroyed() && lastRunning !== null) {
       mainWindow.webContents.send('game:running', lastRunning)
     }
+    // The timer skipped while the window was away: check now, not in 5 s.
+    pushRunning()
   })
+  mainWindow.on('restore', () => { pushRunning() })
   mainWindow.on('closed', () => {
     if (runningTimer) { clearInterval(runningTimer); runningTimer = null }
   })

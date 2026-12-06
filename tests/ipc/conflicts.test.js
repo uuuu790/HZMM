@@ -65,6 +65,25 @@ describe('findConflicts', () => {
     ])
   })
 
+  it('lists conflicts in the order their resource was first met', () => {
+    makePak('A.pak'); makePak('B.pak'); makePak('C.pak')
+    const reader = stubReader({
+      'A.pak': ['x.uasset', 'y.uasset'],
+      'B.pak': ['y.uasset'],
+      'C.pak': ['x.uasset'],
+    })
+    expect(findConflicts([tempDir], reader)).toEqual([
+      { resource: 'x.uasset', mods: ['A.pak', 'C.pak'] },
+      { resource: 'y.uasset', mods: ['A.pak', 'B.pak'] },
+    ])
+  })
+
+  it('a pak that lists one resource twice owns it twice, as before', () => {
+    makePak('A.pak')
+    const reader = stubReader({ 'A.pak': ['x.uasset', 'x.uasset'] })
+    expect(findConflicts([tempDir], reader)).toEqual([{ resource: 'x.uasset', mods: ['A.pak', 'A.pak'] }])
+  })
+
   it('skips engine pakchunk* files', () => {
     makePak('pakchunk0-WindowsNoEditor.pak')
     makePak('MyMod.pak')

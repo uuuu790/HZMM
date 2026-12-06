@@ -9,6 +9,14 @@ directories:
 files:
   - out/**
   - package.json
+  # 7zip-bin carries 7za for every platform; HZMM only ever runs the Windows
+  # x64 one (7zip-bin picks by process.platform/arch, and an x64 build reports
+  # x64 even emulated on ARM). The rest is ~10 MB the portable launcher would
+  # unpack on every start. An arm64 or ia32 build needs its folder back.
+  - "!**/node_modules/7zip-bin/linux/**"
+  - "!**/node_modules/7zip-bin/mac/**"
+  - "!**/node_modules/7zip-bin/win/arm64/**"
+  - "!**/node_modules/7zip-bin/win/ia32/**"
 # 7za.exe must live outside app.asar to be spawnable (archive.js swaps
 # app.asar -> app.asar.unpacked when resolving the binary path).
 asarUnpack:
@@ -34,6 +42,12 @@ portable:
   # code turns `false` into the fixed folder): after upgrading it, check the
   # running exe's path is %TEMP%\ns*.tmp\app\.
   unpackDirName: true
+  # zip (zlib) instead of 7z (LZMA): a bigger download (~139 MB instead of
+  # ~89 MB) that the launcher unpacks in half the time, on every start
+  # (measured 12-06: 2.3 s instead of 4.5 s; the window usable 2.5 s
+  # sooner). The launcher still sets PORTABLE_EXECUTABLE_FILE, which the
+  # self-update needs to find the exe it replaces.
+  useZip: true
 extraResources:
   - from: resources/icon.ico
     to: icon.ico

@@ -402,7 +402,7 @@ async function doInstall(mainWindow: MainWindow): Promise<{ version: string }> {
   const installPath = getBinariesPath()
   if (!installPath) throw new Error('GAME_PATH_NOT_FOUND')
 
-  const release = await getLatestRelease()
+  const release = await getLatestRelease({ fresh: true })
   if (!release.downloadUrl) throw new Error('No download URL found')
 
   const tempDir = configStore.getConfigDir()
@@ -515,6 +515,11 @@ function registerUe4ssIpc(mainWindow: MainWindow): void {
       return local
     }
   })
+  // What the disk says, without asking GitHub. The window's start-up waits
+  // on this one only: on a network that drops the request to GitHub instead
+  // of refusing it, waiting for ue4ss:status held the splash for the
+  // request's whole timeout. ue4ss:status then adds the comparison.
+  ipcMain.handle('ue4ss:local-status', (): Ue4ssStatus => checkUe4ssStatus())
 
   const doInstallLogged = async () => {
     try { return await doInstall(mainWindow) }

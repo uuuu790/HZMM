@@ -493,13 +493,13 @@ function BrowseUI({ t, lang, addToast, premiumName, isPremium, noKey, goToSettin
       ) : (gateOpen && visibleMods.length === 0) ? (
         installedOnly ? (
           <div className="flex flex-col items-center justify-center py-24 text-center px-8 text-slate-400 dark:text-slate-500 animate-slide-up" style={{ animationDuration: '400ms' }}>
-            <PackageCheck className="w-10 h-10 mb-3" style={{ animation: 'emptyBreath 3s ease-in-out infinite' }} />
+            <PackageCheck className="w-10 h-10 mb-3 ambient-loop" style={{ animation: 'emptyBreath 3s ease-in-out infinite' }} />
             <p className="text-sm">{t.nexusNoInstalled}</p>
             <p className="text-xs mt-1 max-w-md leading-relaxed">{t.nexusNoInstalledHint}</p>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center py-24 text-slate-400 dark:text-slate-500 animate-slide-up" style={{ animationDuration: '400ms' }}>
-            <Search className="w-10 h-10 mb-3" style={{ animation: 'emptyBreath 3s ease-in-out infinite' }} />
+            <Search className="w-10 h-10 mb-3 ambient-loop" style={{ animation: 'emptyBreath 3s ease-in-out infinite' }} />
             <p className="text-sm">{t.nexusNoResults}</p>
           </div>
         )

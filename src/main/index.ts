@@ -23,6 +23,7 @@ import logger from './services/logger'
 import configStore from './services/config-store'
 import { mainText } from './services/main-text'
 import { sweepStalePortableUnpacks } from './services/portable-cleanup'
+import { prefetchLatestRelease } from './services/github-release'
 
 const is = { dev: !app.isPackaged }
 
@@ -162,7 +163,8 @@ function createWindow(): void {
     },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      additionalArguments: [`--hzmm-dark=${darkMode ? 1 : 0}`],
+      // The splash's mode, and the version it plays in full once (preload).
+      additionalArguments: [`--hzmm-dark=${darkMode ? 1 : 0}`, `--hzmm-version=${app.getVersion()}`],
       // sandbox: true is Electron's secure default — it runs the renderer in an
       // OS-level sandbox so a renderer-side exploit (e.g. a Chromium bug) can't
       // directly touch the filesystem/OS. The preload only uses sandbox-safe
@@ -383,6 +385,11 @@ if (!gotSingleInstanceLock) {
     // partial downloads and abandoned rollback backups don't accumulate.
     cleanupStaleDownloadTemp()
     cleanupStaleRollback()
+
+    // The UE4SS card compares with GitHub's latest release once the window is
+    // up (start-up itself waits on the disk alone, ue4ss:local-status): ask
+    // now, so the answer is usually in by then.
+    prefetchLatestRelease()
 
     createTray()
     createWindow()

@@ -64,14 +64,29 @@ export function createPakIndexCache(read: PakIndexReader = readPakIndex): (fileP
 
 const defaultPakIndexCache = createPakIndexCache()
 
+// The last full answer of the real scan, under the list of every pak it read
+// (folder, path, mtime, size, in scan order). A rescan with nothing changed on
+// disk — the refresh after a Lua toggle, the dialog opened again — hands back a
+// copy instead of walking every resource of every pak again. A scan that had
+// to skip an unreadable pak is not kept: the next one tries that pak again.
+let lastScan: { signature: string; conflicts: PakConflict[] } | null = null
+
+/** Forget the kept answer (unit tests; a scan never needs it). */
+export function resetConflictScanMemo(): void {
+  lastScan = null
+}
+
 // Folders given as PaksDir (with their place under Content/Paks) also get each
 // conflict's mount-order verdict: the folder of every pak, the pak the game
 // actually loads the resource from, and which others a rename can make win.
 // Plain path strings keep the bare { resource, mods } shape.
 export function findConflicts(paksPaths: Array<string | PaksDir>, readIndex: PakIndexReader = readPakIndex): PakConflict[] {
-  const modResources = new Map<string, Array<{ file: string; rel: string }>>()
   const located = paksPaths.some(p => typeof p !== 'string')
+  const real = readIndex === readPakIndex
 
+  // The paks to read, in scan order: folder by folder, as readdir lists them.
+  const paks: Array<{ filePath: string; file: string; rel: string; stat: fs.Stats }> = []
+  let skipped = false
   for (const entry of paksPaths) {
     const paksDir = typeof entry === 'string' ? entry : entry.dir
     const rel = typeof entry === 'string' ? '' : entry.rel
@@ -91,37 +106,70 @@ export function findConflicts(paksPaths: Array<string | PaksDir>, readIndex: Pak
       try {
         const stat = fs.statSync(filePath)
         if (!stat.isFile()) continue
-
-        const entries = readIndex === readPakIndex
-          ? defaultPakIndexCache(filePath, stat)
-          : readIndex(filePath)
-        for (const resource of entries) {
-          if (!modResources.has(resource)) {
-            modResources.set(resource, [])
-          }
-          modResources.get(resource)!.push({ file, rel }) // set just above
-        }
+        paks.push({ filePath, file, rel, stat })
       } catch (err) {
+        skipped = true
         logger.warn(`Conflict scan: skipping unreadable pak "${file}": ${(err as Error).message}`)
       }
     }
   }
 
+  const signature = real
+    ? JSON.stringify([located, paks.map(p => [p.rel, p.filePath, p.stat.mtimeMs, p.stat.size])])
+    : ''
+  if (real && !skipped && lastScan && lastScan.signature === signature) {
+    return structuredClone(lastScan.conflicts)
+  }
+
+  // Every resource is met once per pak that ships it. Only its first owner is
+  // noted (by the order the resource was first met in); a resource met again
+  // gets an owner list. No list or object per resource that only one pak has.
+  const owners: Array<{ file: string; rel: string }> = []
+  const firstMet = new Map<string, number>()
+  const firstOwner: number[] = []
+  const shared = new Map<string, number[]>()
+  for (const pak of paks) {
+    let entries: string[]
+    try {
+      entries = real ? defaultPakIndexCache(pak.filePath, pak.stat) : readIndex(pak.filePath)
+    } catch (err) {
+      skipped = true
+      logger.warn(`Conflict scan: skipping unreadable pak "${pak.file}": ${(err as Error).message}`)
+      continue
+    }
+    const owner = owners.push({ file: pak.file, rel: pak.rel }) - 1
+    for (const resource of entries) {
+      const met = firstMet.get(resource)
+      if (met === undefined) {
+        firstMet.set(resource, firstOwner.length)
+        firstOwner.push(owner)
+        continue
+      }
+      const list = shared.get(resource)
+      if (list) list.push(owner)
+      else shared.set(resource, [firstOwner[met], owner])
+    }
+  }
+
+  // Conflicts come out in the order their resource was first met.
+  const resources = [...shared.keys()].sort((a, b) => firstMet.get(a)! - firstMet.get(b)!)
   const conflicts: PakConflict[] = []
-  for (const [resource, owners] of modResources) {
-    if (owners.length < 2) continue
-    const mods = owners.map(o => o.file)
+  for (const resource of resources) {
+    const own = shared.get(resource)!.map(i => owners[i])
+    const mods = own.map(o => o.file)
     if (!located) {
       conflicts.push({ resource, mods })
       continue
     }
-    const keys = owners.map(o => pakLoadKey(o.rel, o.file))
+    const keys = own.map(o => pakLoadKey(o.rel, o.file))
     const top = keys.reduce((best, k, i) => (k > keys[best] ? i : best), 0)
-    const canWin = owners
+    const canWin = own
       .filter((o, i) => i !== top && pickWinningNameAt(o.file, o.rel, keys.filter((_, j) => j !== i)) !== null)
       .map(o => o.file)
-    conflicts.push({ resource, mods, dirs: owners.map(o => o.rel), winner: mods[top], canWin })
+    conflicts.push({ resource, mods, dirs: own.map(o => o.rel), winner: mods[top], canWin })
   }
+
+  if (real) lastScan = skipped ? null : { signature, conflicts: structuredClone(conflicts) }
   return conflicts
 }
 

@@ -58,6 +58,14 @@ import { showErrorToast } from './utils/error-toast';
 // Sidebar tab order — used to pick the tab-switch slide direction.
 const tabOrder = ['dashboard', 'modules', 'profiles', 'nexus', 'steamWorkshop', 'settings'];
 
+// The full splash has played to the end on screen: later launches of this
+// version play the short one (the preload decides from this).
+function rememberFullSplash() {
+  const launch = window.hzmmSplashLaunch;
+  if (launch?.mode !== 'full' || !launch.version || document.visibilityState !== 'visible') return;
+  try { localStorage.setItem('hzmm.splashFull', launch.version); } catch { /* storage unavailable: the full one plays again */ }
+}
+
 // How long the UE4SS Engine card stays pointed out after a toast sent the
 // player to it: three pulses of .animate-card-callout (appStyles.js).
 const UE4SS_CARD_CALLOUT_MS = 2800;
@@ -457,6 +465,7 @@ export default function App() {
                 document.documentElement.classList.remove('splash-handoff');
                 splash.remove();
                 setSplashGone(true);
+                rememberFullSplash();
               }, 720);
             });
           } else {
