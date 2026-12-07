@@ -1,6 +1,6 @@
 import StreamZip from 'node-stream-zip'
 import { createExtractorFromFile } from 'node-unrar-js'
-import Seven, { type SevenEntry, type SevenStream } from 'node-7z'
+import Seven, { type SevenEntry, type SevenOptions, type SevenStream } from 'node-7z'
 import { net, type ClientRequest, type IncomingMessage } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -700,6 +700,15 @@ async function extractRar(rarPath: string, destDir: string | null, analyzeOnly =
   return analysis
 }
 
+// What every 7za run gets: the bundled binary, and its console text in UTF-8
+// (-sccUTF-8). Left to itself 7za writes that text — entry names and the
+// reason a step failed — in the Windows code page, while node-7z reads it as
+// UTF-8: on a Chinese Windows an entry named 中文模組 and a failure's reason
+// came back as U+FFFD, so the analysis saw names that are not in the archive.
+function sevenOptions(): SevenOptions {
+  return { $bin: sevenZipPath(), charset: 'UTF-8' }
+}
+
 // node-7z spawns the bundled 7za binary and reports entries/progress as
 // stream events; resolve when the child exits cleanly.
 function sevenStreamDone(stream: SevenStream): Promise<void> {
@@ -713,8 +722,7 @@ function extract7z(archivePath: string, destDir: string | null, analyzeOnly: tru
 function extract7z(archivePath: string, destDir: string, analyzeOnly?: boolean): Promise<ArchiveAnalysis>
 async function extract7z(archivePath: string, destDir: string | null, analyzeOnly = false): Promise<ArchiveAnalysis> {
   const rawEntries: SevenEntry[] = []
-  const sevenBin = sevenZipPath()
-  const listStream = Seven.list(archivePath, { $bin: sevenBin })
+  const listStream = Seven.list(archivePath, sevenOptions())
   listStream.on('data', (entry) => rawEntries.push(entry))
   await sevenStreamDone(listStream)
 
@@ -748,7 +756,7 @@ async function extract7z(archivePath: string, destDir: string | null, analyzeOnl
     const tempDir = path.join(destDir, '_hzmm_7z_temp')
     try {
       fs.rmSync(tempDir, { recursive: true, force: true })
-      await sevenStreamDone(Seven.extractFull(archivePath, tempDir, { $bin: sevenBin }))
+      await sevenStreamDone(Seven.extractFull(archivePath, tempDir, sevenOptions()))
       assertNoSymlinks(tempDir)
       const moveDeepPaks = (dir: string): void => {
         for (const entry of fs.readdirSync(dir)) {
@@ -773,7 +781,7 @@ async function extract7z(archivePath: string, destDir: string | null, analyzeOnl
     // can't plausibly contain an entry with the same name.
     const tempDir = path.join(destDir, `_hzmm_7z_extract_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
     try {
-      await sevenStreamDone(Seven.extractFull(archivePath, tempDir, { $bin: sevenBin }))
+      await sevenStreamDone(Seven.extractFull(archivePath, tempDir, sevenOptions()))
       assertNoSymlinks(tempDir)
       // Merge-move preserving structure. renameSync replaces existing files,
       // matching 7za's previous overwrite-on-extract (-y) behavior into destDir.

@@ -511,6 +511,55 @@ describe('archive.extract7z — 7z extraction', () => {
   })
 })
 
+describe('archive.extract7z — names and errors that are not plain English', () => {
+  // 7za writes its console text in the Windows code page unless told
+  // otherwise, and node-7z reads it as UTF-8. On a Chinese Windows the names
+  // below, and the reason an extraction failed, came back as U+FFFD; on an
+  // English one the names came back as "?" (they are not in its code page).
+  let dir, cjk7z, clash7z
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hzmm-7z-names-'))
+    const src = path.join(dir, 'src')
+    fs.mkdirSync(path.join(src, '中文模組', 'Scripts'), { recursive: true })
+    fs.writeFileSync(path.join(src, '中文模組', 'Scripts', 'main.lua'), 'print("hi")')
+    fs.writeFileSync(path.join(src, '中文模組', '說明.txt'), 'read me')
+    cjk7z = path.join(dir, 'cjk.7z')
+    execFileSync(sevenZipPath(), ['a', cjk7z, '.'], { cwd: src })
+
+    // A file and a folder of the same name: extracting it ends in an error
+    // from Windows itself, written in the system's language.
+    const src2 = path.join(dir, 'src2')
+    fs.mkdirSync(path.join(src2, 'ClashMod', 'Scripts'), { recursive: true })
+    fs.writeFileSync(path.join(src2, 'ClashMod', 'Scripts', 'main.lua'), 'print("hi")')
+    fs.writeFileSync(path.join(src2, 'ClashMod', 'Other'), 'x')
+    clash7z = path.join(dir, 'clash.7z')
+    execFileSync(sevenZipPath(), ['a', clash7z, '.'], { cwd: src2 })
+    execFileSync(sevenZipPath(), ['rn', clash7z, 'ClashMod/Other', 'ClashMod/Scripts'])
+  })
+  afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+  it('reads entries named in Chinese as they are', async () => {
+    const analysis = await extract7z(cjk7z, null, true)
+    expect(analysis.entryNames).toEqual(expect.arrayContaining(['中文模組/', '中文模組/Scripts/main.lua', '中文模組/說明.txt']))
+    expect(analysis.type).toBe('ue4ss-mod')
+    expect(analysis.mods).toEqual([{ name: '中文模組', modType: 'UE4SS' }])
+  })
+
+  it('extracts them under the same names', async () => {
+    const dest = path.join(dir, 'out')
+    await extract7z(cjk7z, dest)
+    expect(fs.readFileSync(path.join(dest, '中文模組', 'Scripts', 'main.lua'), 'utf8')).toBe('print("hi")')
+    expect(fs.readFileSync(path.join(dest, '中文模組', '說明.txt'), 'utf8')).toBe('read me')
+  })
+
+  it('a failed extraction says why in readable text', async () => {
+    const err = await extract7z(clash7z, path.join(dir, 'out-clash')).then(() => null, (e) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err.message).toMatch(/\S/)
+    expect(err.message).not.toContain('�')
+  })
+})
+
 describe('archive.extract7z — links in a .7z never reach the destination', () => {
   // tests/fixtures/7z/README.md says what each archive holds and how it was
   // made. Each case extracts into <case>/dest, which already holds a mod of
