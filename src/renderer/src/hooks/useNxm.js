@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { showErrorToast } from '../utils/error-toast';
+import { nexusKeyToastOptions } from '../utils/nexus-key-bridge';
 
 // nxm:// handler wiring: the Settings toggle state plus toasts for installs
 // that arrive from the browser ("Mod Manager Download" button). The install
@@ -63,10 +64,14 @@ export function useNxm({ addToast, queueConfirm, t, refreshMods, recheckUpdates 
         // Re-check so the sidebar/update badges clear without an app restart.
         if (ev.updated) { try { await recheckUpdates?.(true); } catch { /* badge refresh is best-effort */ } }
       } else if (ev.type === 'failed') {
-        const msg = ev.error === 'NEXUS_API_KEY_REQUIRED'
-          ? (t.nxmNeedApiKey || 'Set your Nexus API key in Settings first')
-          : (ev.error || '');
-        showErrorToast(addToast, t, t.nxmInstallFailed || 'Nexus link install failed', msg);
+        const prefix = t.nxmInstallFailed || 'Nexus link install failed';
+        if (ev.error === 'NEXUS_API_KEY_REQUIRED') {
+          // Report 6WPP-HMEA (2026-12-04): nothing to report here, the next
+          // step is the key in Settings, so the toast's button goes there.
+          addToast(`${prefix}: ${t.nxmNeedApiKey || 'Set your Nexus API key in Settings first'}`, 'error', nexusKeyToastOptions(t));
+        } else {
+          showErrorToast(addToast, t, prefix, ev.error || '');
+        }
       } else if (ev.type === 'wrong-game') {
         addToast(t.nxmWrongGame || 'That Nexus link is for a different game', 'warning');
       } else if (ev.type === 'confirm-game-running') {

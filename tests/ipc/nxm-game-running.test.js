@@ -145,3 +145,14 @@ describe('a Nexus link while the game runs', () => {
     expect(await answer(42, true)).toBe(false)
   })
 })
+
+describe('a Nexus link with no API key set', () => {
+  // Report 6WPP-HMEA (2026-12-04). The window turns this code into "set your
+  // Nexus API key first", with a button to the key in Settings.
+  it('tells the window the key is missing, and installs nothing', async () => {
+    delete state.config.nexusApiKey
+    await handleNxmUrl(LINK)
+    expect(state.sent).toEqual([['nxm:install-failed', { modId: 62, error: 'NEXUS_API_KEY_REQUIRED' }]])
+    expect(state.installs).toBe(0)
+  })
+})

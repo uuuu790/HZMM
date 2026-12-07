@@ -49,6 +49,7 @@ import { useNexusSources } from './hooks/useNexusSources';
 import { useAmbientMotion } from './hooks/useAmbientMotion';
 import { setReportOpener, openReport } from './utils/report-bridge';
 import { setUe4ssCardOpener } from './utils/ue4ss-card-bridge';
+import { setNexusKeyOpener } from './utils/nexus-key-bridge';
 import { showErrorToast } from './utils/error-toast';
 
 // ==========================================
@@ -66,9 +67,10 @@ function rememberFullSplash() {
   try { localStorage.setItem('hzmm.splashFull', launch.version); } catch { /* storage unavailable: the full one plays again */ }
 }
 
-// How long the UE4SS Engine card stays pointed out after a toast sent the
-// player to it: three pulses of .animate-card-callout (appStyles.js).
-const UE4SS_CARD_CALLOUT_MS = 2800;
+// How long a card stays pointed out after a toast's button sent the player to
+// it (the UE4SS Engine card, the Nexus API key): three pulses of
+// .animate-card-callout (appStyles.js).
+const CARD_CALLOUT_MS = 2800;
 
 export default function App() {
   // --- Language ---
@@ -263,11 +265,29 @@ export default function App() {
       setActiveModuleId(null);
       setUe4ssCardCallout(true);
       clearTimeout(ue4ssCalloutTimerRef.current);
-      ue4ssCalloutTimerRef.current = setTimeout(() => setUe4ssCardCallout(false), UE4SS_CARD_CALLOUT_MS);
+      ue4ssCalloutTimerRef.current = setTimeout(() => setUe4ssCardCallout(false), CARD_CALLOUT_MS);
     });
     return () => {
       setUe4ssCardOpener(null);
       clearTimeout(ue4ssCalloutTimerRef.current);
+    };
+  }, [setActiveModuleId]);
+
+  // The "set your Nexus API key first" toast's button: Settings, with the key's
+  // card pointed out the same way.
+  const [nexusKeyCallout, setNexusKeyCallout] = useState(false);
+  const nexusKeyCalloutTimerRef = useRef(null);
+  useEffect(() => {
+    setNexusKeyOpener(() => {
+      setActiveTab('settings');
+      setActiveModuleId(null);
+      setNexusKeyCallout(true);
+      clearTimeout(nexusKeyCalloutTimerRef.current);
+      nexusKeyCalloutTimerRef.current = setTimeout(() => setNexusKeyCallout(false), CARD_CALLOUT_MS);
+    });
+    return () => {
+      setNexusKeyOpener(null);
+      clearTimeout(nexusKeyCalloutTimerRef.current);
     };
   }, [setActiveModuleId]);
 
@@ -731,6 +751,7 @@ export default function App() {
               handleDeleteBackup={handleDeleteBackup}
               nexusApiKey={nexusApiKey}
               handleSetNexusApiKey={handleSetNexusApiKey}
+              nexusKeyCallout={nexusKeyCallout}
               nxmEnabled={nxmEnabled}
               handleSetNxmEnabled={handleSetNxmEnabled}
               minimizeToTray={minimizeToTray}

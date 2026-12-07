@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import GlassCard from '../common/GlassCard';
 import Toggle from '../common/Toggle';
 import { THEME_PRESETS } from '../../constants/themes';
@@ -97,6 +97,7 @@ function SettingsTab({
   handleDeleteBackup,
   nexusApiKey,
   handleSetNexusApiKey,
+  nexusKeyCallout = false,
   nxmEnabled,
   handleSetNxmEnabled,
   minimizeToTray,
@@ -114,6 +115,12 @@ function SettingsTab({
   const [draftZoom, setDraftZoom] = useState(uiZoom);
   useEffect(() => { setDraftZoom(uiZoom); }, [uiZoom]);
   const commitZoom = () => { if (draftZoom !== uiZoom) handleSetUiZoom(draftZoom); };
+
+  // A toast sent the player here for the Nexus API key: make sure its card is on screen.
+  const nexusKeyCardRef = useRef(null);
+  useEffect(() => {
+    if (nexusKeyCallout) nexusKeyCardRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [nexusKeyCallout]);
 
   // One stagger for the whole page (cards cascade top to bottom).
   let cardIndex = 0;
@@ -267,8 +274,8 @@ function SettingsTab({
         </GlassCard>
       </div>
 
-      <div className="animate-slide-up" style={anim()}>
-        <GlassCard isPill={false} className={cardClass}>
+      <div ref={nexusKeyCardRef} data-nexus-key-card className="animate-slide-up" style={anim()}>
+        <GlassCard isPill={false} className={`${cardClass} ${nexusKeyCallout ? 'animate-card-callout' : ''}`}>
           <SettingRow
             icon={KeyRound}
             title={t.nexusApiKey || 'Nexus Mods API Key'}
