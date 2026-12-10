@@ -49,7 +49,7 @@ jobs:
         run: zip "HZMM Manager.zip" "HZMM Manager.exe"
 
       - name: Upload new version to Nexus (file_id 7246205)
-        uses: Nexus-Mods/upload-action@v1.0.0-beta.8
+        uses: Nexus-Mods/upload-action@v1.0.0-beta.11
         with:
           api_key: ${{ secrets.NEXUSMODS_API_KEY }}
           file_id: 7246205
