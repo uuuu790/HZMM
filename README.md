@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/github/downloads/uuuu790/HZMM/total?style=flat-square&color=38bdf8" alt="Total Downloads">
   </a>
   <img src="https://img.shields.io/badge/platform-Windows-blue?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/electron-42-47848F?style=flat-square&logo=electron" alt="Electron">
+  <img src="https://img.shields.io/badge/rust-Dioxus%200.7-B7410E?style=flat-square&logo=rust" alt="Rust">
   <img src="https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey?style=flat-square" alt="License">
 </p>
 
@@ -57,7 +57,7 @@ A single, polished desktop app — no command line, no guesswork.
 ## Features
 
 ### 🧩 Mod Management
-- **One-click install** — Drag & drop `.zip`, `.rar`, or `.pak` files to install mods instantly
+- **One-click install** — Drag & drop `.zip`, `.rar`, `.7z`, or `.pak` files to install mods instantly
 - **PAK & UE4SS support** — Manage both resource mods (PAK) and script mods (UE4SS Lua/C++)
 - **Inline rename** — Click any mod name to give it a custom display name
 - **Conflict detection** — Scans PAK file indexes to detect resource-level conflicts between mods
@@ -76,19 +76,20 @@ A single, polished desktop app — no command line, no guesswork.
 - **No-key browsing** — An API key is only required to install; browsing works anonymously
 - **Multi-file picker** — Pick the exact file variant when a mod ships multiple downloads
 - **Installed badge** — Cards and the detail modal show which Nexus mods you already have
+- **Recognizes mods you installed by hand** — Finds most of them on Nexus by the name and size of their main file, and tells you about their updates
 - **Installed-only filter** — Narrow the Nexus list to the mods you've installed or linked
 - **Open on Nexus** — Linked mods in the Library open their Nexus page in one click
 - **Per-file install state** — Tracks the specific file you installed, not just the mod
 - **Persistent tracking** — Survives reinstall and rename
 
 ### 🎮 Engine & Game
-- **One-click launch** — Start HumanitZ straight from the dashboard via Steam; launch is blocked if unresolved conflicts are detected
+- **One-click launch** — Start HumanitZ straight from the dashboard via Steam; if mod conflicts are detected, HZMM asks before launching
 - **UE4SS engine management** — Auto-deploy and update the UE4SS scripting framework
 - **Game detection** — Auto-detects the HumanitZ install path via the Steam registry
 - **Game running alert** — Warns you before modifying files while the game is running
 
 ### 💾 Backup & Update
-- **World save backup** — Back up world saves and restore them anytime
+- **World save backup** — Back up world saves and restore them anytime; every world is also backed up automatically before a profile is applied (the newest 5 are kept)
 - **Auto-update** — Checks GitHub for new releases, then downloads and replaces in place
 - **Startup update pill** — Non-intrusive update notice on launch; opt-in "skip install preview" for fast updates
 
@@ -119,7 +120,7 @@ A single, polished desktop app — no command line, no guesswork.
 
 - **Windows 10 / 11**
 - **HumanitZ** installed via Steam (HZMM auto-detects the install path)
-- No runtime to install — the portable build is fully self-contained
+- The [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) — part of Windows 11, and on most Windows 10 PCs already; where it is missing, HZMM says so and opens Microsoft's download page
 - UE4SS is **deployed automatically** by HZMM; you don't need to install it yourself
 - A free [Nexus Mods](https://www.nexusmods.com/) API key is optional — only needed to install mods through the in-app Nexus browser
 
@@ -151,149 +152,106 @@ No. Browsing, searching, and sorting work anonymously and for free. Installing a
 </details>
 
 <details>
-<summary><strong>I clicked "Launch Game" and it refused to start.</strong></summary>
+<summary><strong>I clicked "Launch Game" and got a conflict warning.</strong></summary>
 
-HZMM blocks launch when it detects unresolved mod conflicts, so you don't boot into a broken save. Resolve the flagged conflicts in the Library, then launch again.
+When HZMM detects mod conflicts it asks before launching, so you don't boot into a broken save by accident. Check them in Conflict Scan (the pak that loads later wins; use Make it win to change that), then launch anyway.
 </details>
 
 <details>
 <summary><strong>Which mod formats are supported?</strong></summary>
 
-`.zip`, `.rar`, and raw `.pak` files — covering both resource mods (PAK) and script mods (UE4SS Lua/C++).
+`.zip`, `.rar`, `.7z`, and raw `.pak` files — covering both resource mods (PAK) and script mods (UE4SS Lua/C++).
 </details>
 
 ## Tech Stack
 
 | Layer | Technology |
 |-------|------------|
-| Framework | [Electron](https://www.electronjs.org/) 42 |
-| Frontend | [React](https://react.dev/) 18 + [Tailwind CSS](https://tailwindcss.com/) 4 |
-| Build | [electron-vite](https://electron-vite.org/) 5 + [electron-builder](https://www.electron.build/) 26 |
-| Archive | [node-stream-zip](https://github.com/antelle/node-stream-zip) + [node-unrar-js](https://github.com/YuJianrong/node-unrar-js) |
-| Sanitizer | [DOMPurify](https://github.com/cure53/DOMPurify) (Nexus description rendering) |
-| Icons | [Lucide React](https://lucide.dev/) |
-| Testing | [Vitest](https://vitest.dev/) 4 + [Playwright](https://playwright.dev/) |
+| Language | [Rust](https://www.rust-lang.org/) |
+| UI | [Dioxus](https://dioxuslabs.com/) 0.7 on [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) + [Tailwind CSS](https://tailwindcss.com/) 4 |
+| Archives | [zip](https://github.com/zip-rs/zip2), [UnRAR](https://github.com/muja/unrar.rs), [7-Zip](https://www.7-zip.org/) |
+| Network | [reqwest](https://github.com/seanmonstar/reqwest) + [rustls](https://github.com/rustls/rustls) |
+| Sanitizer | [Ammonia](https://github.com/rust-ammonia/ammonia) (Nexus description rendering) |
+| Icons | [Lucide](https://lucide.dev/) |
 
 ## Project Structure
 
 ```
-src/
-├── main/                   # Electron main process
-│   ├── index.js            # App entry, window creation, IPC registration
-│   ├── ipc/                # IPC handlers
-│   │   ├── mods.js                  # Mod IPC registration + custom names
-│   │   ├── mods-scan.js             # Mod scanning with in-memory cache
-│   │   ├── mods-install.js          # Archive extraction & mod installation
-│   │   ├── mods-config.js           # Per-mod config read / write
-│   │   ├── mods-profiles.js         # Profile save / load / switch
-│   │   ├── mods-readme.js           # Mod README discovery & rendering
-│   │   ├── mods-registry.js         # UE4SS mods.txt / mods.json registry
-│   │   ├── mods-download.js         # Direct download helpers
-│   │   ├── nexus.js                 # Nexus Mods IPC surface
-│   │   ├── nexus-v2-client.js       # Nexus v2 GraphQL client
-│   │   ├── nexus-cache.js           # Nexus response cache
-│   │   ├── nexus-install-tracker.js # Per-file installed-state tracking
-│   │   ├── game.js                  # Game path detection, launch, running check
-│   │   ├── ue4ss.js                 # UE4SS engine deploy & update
-│   │   ├── settings.js              # Settings, file dialogs, shell commands
-│   │   ├── locale.js                # Multi-language support
-│   │   ├── saves.js                 # World save backup & restore
-│   │   ├── app-update.js            # Auto-update check, download, install
-│   │   ├── conflicts.js             # Mod conflict detection
-│   │   └── constants.js             # IPC-side shared constants
-│   └── services/           # Business logic
-│       ├── archive.js          # ZIP/RAR extraction, mod type analysis
-│       ├── config-store.js     # JSON config persistence
-│       ├── path-safety.js      # isPathWithin / resolveWithin (zip-slip guard)
-│       ├── steam-detector.js   # Steam path & game detection
-│       ├── github-release.js   # UE4SS GitHub release fetcher
-│       ├── app-updater.js      # App update checker & downloader
-│       ├── pak-parser.js       # UE4 PAK binary index reader
-│       ├── process-detector.js # Game process detection
-│       ├── readme-utils.js     # README markdown helpers
-│       └── logger.js           # File logger with rotation
-├── preload/
-│   └── index.js            # Context bridge (API exposure to renderer)
-└── renderer/
-    └── src/
-        ├── App.jsx         # Main UI component
-        ├── main.jsx        # React entry point
-        ├── index.css       # Global styles
-        ├── constants/
-        │   └── i18n/       # Per-language string tables (de, en, fr, ja, ko, ru, zh-TW)
-        ├── hooks/          # Custom React hooks
-        │   ├── useToast.js          # Toast notification system
-        │   ├── useConfirmModal.js   # Confirmation dialog state
-        │   ├── useTheme.js          # Theme & dark mode management
-        │   ├── useAppInit.js        # Game, UE4SS, conflict init
-        │   ├── useModHandlers.jsx   # Mod CRUD operations
-        │   ├── useBackupHandlers.js # Backup & restore
-        │   ├── useProfileHandlers.js # Profile management
-        │   ├── useUpdateHandlers.js # Auto-update
-        │   └── profile-utils.js     # Profile diff / merge helpers
-        └── components/
-            ├── layout/     # App shell (Sidebar, AppHeader)
-            ├── common/     # Shared UI primitives (GlassCard, Spinner, Toast, NexusModCard, ...)
-            ├── tabs/       # Page-level views (Dashboard, Modules, Nexus, Profiles, Settings)
-            └── modals/     # Dialog overlays
-                └── config-editor/  # Schema renderer + per-type widgets (slider, color, keybind, ...)
+crates/
+├── hzmm-core/              # Everything below the UI, without a window
+│   └── src/
+│       ├── mods*.rs, mod_versions.rs   # Scanning, installing, settings, profiles, updates, kept versions
+│       ├── archive.rs, rar.rs, seven_zip.rs  # Archives and what kind of mod is in them
+│       ├── pak.rs, conflicts.rs        # PAK index reader and conflict scan
+│       ├── nexus*.rs, nxm.rs           # Nexus Mods API, cache, installed-file tracking, nxm links
+│       ├── ue4ss.rs                    # UE4SS deploy and update
+│       ├── game.rs, steam.rs, process.rs   # Game detection, launch, running check
+│       ├── saves.rs                    # World save backup and restore
+│       ├── app_update.rs, app_updater.rs   # HZMM's own updates
+│       ├── report*.rs                  # Problem report
+│       ├── lua_syntax.rs               # Checks a Lua settings file before it is saved
+│       ├── path_safety.rs, fsx.rs, net.rs, config_store.rs, logger.rs  # Files, network, settings and log
+│       └── ui_logic/                   # UI logic that needs no window
+└── hzmm-app/               # The window
+    ├── src/
+    │   ├── main.rs, app.rs, bridge.rs  # Start-up, root component, calls into the core
+    │   ├── shell.rs, tray.rs, webview.rs, single_instance.rs  # Window, tray icon, WebView2
+    │   ├── components/     # layout, common/, tabs/, modals/
+    │   └── hooks/          # State and actions the pages share
+    ├── assets/             # Generated CSS, page script, splash screen
+    ├── styles/             # Sources of the CSS
+    └── i18n/               # UI texts (de, en, fr, ja, ko, ru, zh-TW)
 
-tests/                      # Vitest unit tests for pure helpers (main/services + main/ipc)
-e2e/                        # Playwright E2E tests (real Electron app)
+resources/                  # Icons, 7-Zip
+rust/                       # Generators for CSS, icons and notices
+src/, tests/, e2e/          # The Electron version (1.x) this one was ported from
 ```
 
 ## Development
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 18+
-- [npm](https://www.npmjs.com/) 9+
+- [Rust](https://rustup.rs/) — `rust-toolchain.toml` picks the toolchain
+- Visual Studio Build Tools with **Desktop development with C++**
+- [Node.js](https://nodejs.org/) only to regenerate the CSS, the icons or the notices
 
-### Setup
+### Run
 
 ```bash
 git clone https://github.com/uuuu790/HZMM.git
 cd HZMM
-npm install
+cargo run -p hzmm-app
 ```
 
-### Run in dev mode
+### Build the portable exe
 
 ```bash
-npm run dev
+cargo build --release -p hzmm-app
 ```
 
-### Build portable exe
-
-```bash
-npm run package
-```
-
-Output: `dist/HZMM Manager.exe`
+Output: `target/release/hzmm-manager.exe`, released as `HZMM Manager.exe`. It needs no Visual C++ redistributable.
 
 ### Testing
 
-**526 unit tests** (Vitest) + **25 E2E tests** (Playwright).
-
 ```bash
-npm run test          # unit tests (one-shot)
-npm run test:watch    # unit tests (watch mode)
-npm run test:e2e      # E2E tests (requires built Electron app)
-npm run check:ipc     # window.api contract (src/preload/api.d.ts) vs the ipcMain.handle handlers
-npm run check         # audit + lint + typecheck + IPC contract + unit tests in one shot
+cargo test --workspace
+cargo clippy --workspace --all-targets
 ```
 
-Unit tests live in `tests/` and target pure helpers. E2E tests live in `e2e/` and launch the real Electron app. Any new IPC handler that builds a filesystem path from renderer input **must** use `resolveWithin` from `services/path-safety.js` and ship with a traversal test. Changing a handler's arguments or result shape means updating `src/preload/api.d.ts` as well — `npm run check:ipc` fails until the two agree.
+The tests sit beside the code and run on made-up game folders in the temp folder, never on the installed game. Any code that builds a filesystem path from outside input (an archive, a profile, the page) **must** go through `path_safety.rs` and ship with a traversal test.
 
-### Linting
+### Generated files
 
-```bash
-npm run lint          # report
-npm run lint:fix      # auto-fix safe rules
-```
+| After changing | Run |
+|----------------|-----|
+| Class names in the UI, `crates/hzmm-app/styles/` | `node rust/gen-css.mjs <node_modules with tailwindcss 4>` |
+| The icons used | `node rust/gen-icons.mjs <node_modules with lucide-react>` |
+| `Cargo.lock` | `node rust/gen-notices.mjs` |
 
-Main-process and preload code run under Node/Electron rules via `eslint-plugin-n`. The renderer runs under `eslint-plugin-react` + `react-hooks`. A custom rule bans `child_process.exec` with template literals — use `spawn` with an argv array instead.
+UI texts live in `crates/hzmm-app/i18n/`; the build fails when a language misses a key.
 
 ## License
 
 All rights reserved. The source is published for reference and transparency; it is not licensed for redistribution.
+
+The third-party software inside HZMM keeps its own licenses: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which HZMM also writes to `%LOCALAPPDATA%/HZMM Manager`.

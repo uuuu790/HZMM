@@ -1,0 +1,64 @@
+[workspace]
+resolver = "2"
+members = ["crates/hzmm-core", "crates/hzmm-app"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+publish = false
+repository = "https://github.com/uuuu790/HZMM"
+
+[workspace.dependencies]
+hzmm-core = { path = "crates/hzmm-core" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "fs", "process", "time", "sync", "io-util", "net"] }
+futures-util = "0.3"
+# TLS trusts Mozilla's roots (built in) plus the roots in the Windows store,
+# where antivirus HTTPS scanning and company TLS inspection put theirs: 1.x
+# (Chromium) trusted those. The proxy comes from net_proxy.rs's own resolver
+# (WinHTTP: fixed proxy, PAC script, auto-detect), as Chromium did, so
+# reqwest's own system-proxy lookup is left out.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "stream", "gzip", "http2", "blocking"] }
+regex = "1"
+# JavaScript regular expressions (lookahead, backreferences, JS `\s` / `^` `$`)
+# for the renderer logic ported from TypeScript.
+regress = "0.12"
+# HTML sanitizer (DOMPurify's job) and GitHub-flavored markdown (marked's job)
+# for Nexus descriptions and README files. comrak's defaults pull in its CLI
+# and a C regex library for code highlighting: neither is used.
+ammonia = "4.2"
+comrak = { version = "1.4", default-features = false }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+crc32fast = "1"
+full_moon = { version = "3", default-features = false, features = ["lua54"] }
+flate2 = "1"
+hex = "0.4"
+base64 = "0.22"
+rand = "0.9"
+url = "2"
+percent-encoding = "2"
+walkdir = "2"
+filetime = "0.2"
+encoding_rs = "0.8"
+zip = { version = "2", default-features = false, features = ["deflate", "deflate64", "bzip2", "time"] }
+unrar_sys = "0.5"
+winreg = "0.55"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_Globalization", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_System_Power", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_Networking_WinHttp", "Win32_System_JobObjects"] }
+tempfile = "3"
+tracing = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+# Debug builds of the heavy dependencies stay optimized so dev runs
+# (archive extraction, hashing) are not painfully slow.
+[profile.dev.package."*"]
+opt-level = 2

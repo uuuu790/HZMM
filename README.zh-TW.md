@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/github/downloads/uuuu790/HZMM/total?style=flat-square&color=38bdf8" alt="總下載數">
   </a>
   <img src="https://img.shields.io/badge/platform-Windows-blue?style=flat-square" alt="平台">
-  <img src="https://img.shields.io/badge/electron-42-47848F?style=flat-square&logo=electron" alt="Electron">
+  <img src="https://img.shields.io/badge/rust-Dioxus%200.7-B7410E?style=flat-square&logo=rust" alt="Rust">
   <img src="https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey?style=flat-square" alt="授權">
 </p>
 
@@ -57,7 +57,7 @@
 ## 功能
 
 ### 🧩 模組管理
-- **一鍵安裝** —— 拖放 `.zip`、`.rar`、`.pak` 檔即可立即安裝 mod
+- **一鍵安裝** —— 拖放 `.zip`、`.rar`、`.7z`、`.pak` 檔即可立即安裝 mod
 - **PAK 與 UE4SS 支援** —— 同時管理資源型 mod（PAK）與腳本型 mod（UE4SS Lua/C++）
 - **行內重新命名** —— 點任一 mod 名稱即可設定自訂顯示名稱
 - **衝突偵測** —— 掃描 PAK 檔索引，偵測 mod 之間的資源層級衝突
@@ -76,19 +76,20 @@
 - **免金鑰瀏覽** —— 只有「安裝」才需要 API 金鑰，瀏覽可匿名進行
 - **多檔案選擇器** —— 當 mod 提供多個下載檔時，可挑選你要的版本
 - **已安裝標記** —— 卡片與詳情視窗會標示你已擁有哪些 Nexus mod
+- **認出手動安裝的 mod** —— 用主要檔案的名稱與大小在 Nexus 上比對，大多能認出，並提醒你更新
 - **只看已安裝** —— Nexus 清單只列出你已安裝或關聯的 mod
 - **在 Nexus 查看** —— 模組庫裡已關聯的 mod 一鍵開啟 Nexus 頁面
 - **逐檔安裝狀態** —— 追蹤你安裝的「特定檔案」，不只是整個 mod
 - **持久追蹤** —— 重裝與改名後仍保留紀錄
 
 ### 🎮 引擎與遊戲
-- **一鍵啟動** —— 直接從主畫面透過 Steam 啟動 HumanitZ；若偵測到未解決的衝突會擋下啟動
+- **一鍵啟動** —— 直接從主畫面透過 Steam 啟動 HumanitZ；若偵測到模組衝突，啟動前會先詢問你
 - **UE4SS 引擎管理** —— 自動部署與更新 UE4SS 腳本框架
 - **遊戲偵測** —— 透過 Steam 登錄檔自動偵測 HumanitZ 安裝路徑
 - **遊戲執行中警告** —— 在遊戲執行時修改檔案前會先警告你
 
 ### 💾 備份與更新
-- **世界存檔備份** —— 備份世界存檔，隨時還原
+- **世界存檔備份** —— 備份世界存檔，隨時還原；套用設定檔前也會自動備份所有世界（保留最新 5 份）
 - **自動更新** —— 檢查 GitHub 新版本，下載後原地替換
 - **啟動更新提示** —— 啟動時的非侵入式更新通知；可選「略過安裝預覽」以快速更新
 
@@ -119,7 +120,7 @@
 
 - **Windows 10 / 11**
 - 透過 Steam 安裝的 **HumanitZ**（HZMM 會自動偵測安裝路徑）
-- 不需安裝任何 runtime —— 免安裝版（portable）完全自帶執行環境
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) —— Windows 11 內建，Windows 10 大多已安裝；缺少時 HZMM 會告訴你，並開啟微軟的下載頁面
 - UE4SS 由 HZMM **自動部署**，你不需要自己安裝
 - 免費的 [Nexus Mods](https://www.nexusmods.com/) API 金鑰為選用 —— 只有透過 App 內 Nexus 瀏覽器安裝 mod 時才需要
 
@@ -151,149 +152,106 @@ HZMM 透過 Steam 登錄檔查詢安裝路徑。若偵測失敗（例如非標�
 </details>
 
 <details>
-<summary><strong>我按了「啟動遊戲」卻不啟動。</strong></summary>
+<summary><strong>我按了「啟動遊戲」卻跳出衝突警告。</strong></summary>
 
-當 HZMM 偵測到未解決的 mod 衝突時會擋下啟動，避免你進到壞掉的存檔。請先在模組庫解決被標記的衝突，再啟動一次。
+當 HZMM 偵測到 mod 衝突時，啟動前會先詢問你，避免你不小心進到壞掉的存檔。請先在「衝突偵測」中確認（排序較後載入的 pak 勝出，可用「設為優先」調整），再選擇仍要啟動。
 </details>
 
 <details>
 <summary><strong>支援哪些 mod 格式？</strong></summary>
 
-`.zip`、`.rar` 與原始 `.pak` 檔 —— 涵蓋資源型 mod（PAK）與腳本型 mod（UE4SS Lua/C++）。
+`.zip`、`.rar`、`.7z` 與原始 `.pak` 檔 —— 涵蓋資源型 mod（PAK）與腳本型 mod（UE4SS Lua/C++）。
 </details>
 
 ## 技術棧
 
 | 層級 | 技術 |
 |-------|------------|
-| 框架 | [Electron](https://www.electronjs.org/) 42 |
-| 前端 | [React](https://react.dev/) 18 + [Tailwind CSS](https://tailwindcss.com/) 4 |
-| 建置 | [electron-vite](https://electron-vite.org/) 5 + [electron-builder](https://www.electron.build/) 26 |
-| 壓縮檔 | [node-stream-zip](https://github.com/antelle/node-stream-zip) + [node-unrar-js](https://github.com/YuJianrong/node-unrar-js) |
-| 淨化 | [DOMPurify](https://github.com/cure53/DOMPurify)（Nexus 描述渲染） |
-| 圖示 | [Lucide React](https://lucide.dev/) |
-| 測試 | [Vitest](https://vitest.dev/) 4 + [Playwright](https://playwright.dev/) |
+| 語言 | [Rust](https://www.rust-lang.org/) |
+| 介面 | [Dioxus](https://dioxuslabs.com/) 0.7（[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)）+ [Tailwind CSS](https://tailwindcss.com/) 4 |
+| 壓縮檔 | [zip](https://github.com/zip-rs/zip2)、[UnRAR](https://github.com/muja/unrar.rs)、[7-Zip](https://www.7-zip.org/) |
+| 網路 | [reqwest](https://github.com/seanmonstar/reqwest) + [rustls](https://github.com/rustls/rustls) |
+| 淨化 | [Ammonia](https://github.com/rust-ammonia/ammonia)（Nexus 描述渲染） |
+| 圖示 | [Lucide](https://lucide.dev/) |
 
 ## 專案結構
 
 ```
-src/
-├── main/                   # Electron 主程序
-│   ├── index.js            # App 進入點、視窗建立、IPC 註冊
-│   ├── ipc/                # IPC handlers
-│   │   ├── mods.js                  # Mod IPC 註冊 + 自訂名稱
-│   │   ├── mods-scan.js             # Mod 掃描（記憶體快取）
-│   │   ├── mods-install.js          # 壓縮檔解壓與 mod 安裝
-│   │   ├── mods-config.js           # 各 mod 設定讀寫
-│   │   ├── mods-profiles.js         # Profile 儲存 / 載入 / 切換
-│   │   ├── mods-readme.js           # Mod README 探索與渲染
-│   │   ├── mods-registry.js         # UE4SS mods.txt / mods.json 註冊表
-│   │   ├── mods-download.js         # 直接下載輔助
-│   │   ├── nexus.js                 # Nexus Mods IPC 介面
-│   │   ├── nexus-v2-client.js       # Nexus v2 GraphQL client
-│   │   ├── nexus-cache.js           # Nexus 回應快取
-│   │   ├── nexus-install-tracker.js # 逐檔已安裝狀態追蹤
-│   │   ├── game.js                  # 遊戲路徑偵測、啟動、執行中檢查
-│   │   ├── ue4ss.js                 # UE4SS 引擎部署與更新
-│   │   ├── settings.js              # 設定、檔案對話框、shell 指令
-│   │   ├── locale.js                # 多語言支援
-│   │   ├── saves.js                 # 世界存檔備份與還原
-│   │   ├── app-update.js            # 自動更新檢查、下載、安裝
-│   │   ├── conflicts.js             # Mod 衝突偵測
-│   │   └── constants.js             # IPC 端共用常數
-│   └── services/           # 業務邏輯
-│       ├── archive.js          # ZIP/RAR 解壓、mod 類型分析
-│       ├── config-store.js     # JSON 設定持久化
-│       ├── path-safety.js      # isPathWithin / resolveWithin（zip-slip 防護）
-│       ├── steam-detector.js   # Steam 路徑與遊戲偵測
-│       ├── github-release.js   # UE4SS GitHub release 擷取
-│       ├── app-updater.js      # App 更新檢查與下載
-│       ├── pak-parser.js       # UE4 PAK 二進位索引讀取
-│       ├── process-detector.js # 遊戲程序偵測
-│       ├── readme-utils.js     # README markdown 輔助
-│       └── logger.js           # 檔案 logger（含輪替）
-├── preload/
-│   └── index.js            # Context bridge（對 renderer 暴露 API）
-└── renderer/
-    └── src/
-        ├── App.jsx         # 主 UI 元件
-        ├── main.jsx        # React 進入點
-        ├── index.css       # 全域樣式
-        ├── constants/
-        │   └── i18n/       # 各語言字串表（de, en, fr, ja, ko, ru, zh-TW）
-        ├── hooks/          # 自訂 React hooks
-        │   ├── useToast.js          # Toast 通知系統
-        │   ├── useConfirmModal.js   # 確認對話框狀態
-        │   ├── useTheme.js          # 主題與深色模式管理
-        │   ├── useAppInit.js        # 遊戲、UE4SS、衝突初始化
-        │   ├── useModHandlers.jsx   # Mod CRUD 操作
-        │   ├── useBackupHandlers.js # 備份與還原
-        │   ├── useProfileHandlers.js # Profile 管理
-        │   ├── useUpdateHandlers.js # 自動更新
-        │   └── profile-utils.js     # Profile diff / merge 輔助
-        └── components/
-            ├── layout/     # App 外殼（Sidebar, AppHeader）
-            ├── common/     # 共用 UI 元件（GlassCard, Spinner, Toast, NexusModCard, ...）
-            ├── tabs/       # 頁面層視圖（Dashboard, Modules, Nexus, Profiles, Settings）
-            └── modals/     # 對話框
-                └── config-editor/  # Schema 渲染器 + 各型別 widget（slider, color, keybind, ...）
+crates/
+├── hzmm-core/              # 視窗以外的一切
+│   └── src/
+│       ├── mods*.rs, mod_versions.rs   # 掃描、安裝、設定、設定檔（Profile）、更新、保留的舊版本
+│       ├── archive.rs, rar.rs, seven_zip.rs  # 壓縮檔與其中的 mod 類型
+│       ├── pak.rs, conflicts.rs        # PAK 索引讀取與衝突掃描
+│       ├── nexus*.rs, nxm.rs           # Nexus Mods API、快取、已安裝檔案追蹤、nxm 連結
+│       ├── ue4ss.rs                    # UE4SS 部署與更新
+│       ├── game.rs, steam.rs, process.rs   # 遊戲偵測、啟動、執行中檢查
+│       ├── saves.rs                    # 世界存檔備份與還原
+│       ├── app_update.rs, app_updater.rs   # HZMM 自己的更新
+│       ├── report*.rs                  # 問題回報
+│       ├── lua_syntax.rs               # 儲存前檢查 Lua 設定檔
+│       ├── path_safety.rs, fsx.rs, net.rs, config_store.rs, logger.rs  # 檔案、網路、設定與記錄檔
+│       └── ui_logic/                   # 不需要視窗的 UI 邏輯
+└── hzmm-app/               # 視窗
+    ├── src/
+    │   ├── main.rs, app.rs, bridge.rs  # 啟動、根元件、對核心的呼叫
+    │   ├── shell.rs, tray.rs, webview.rs, single_instance.rs  # 視窗、系統匣圖示、WebView2
+    │   ├── components/     # layout、common/、tabs/、modals/
+    │   └── hooks/          # 各頁共用的狀態與動作
+    ├── assets/             # 產生的 CSS、頁面腳本、啟動畫面
+    ├── styles/             # CSS 的來源
+    └── i18n/               # UI 文字（de, en, fr, ja, ko, ru, zh-TW）
 
-tests/                      # Vitest 單元測試，針對純函式（main/services + main/ipc）
-e2e/                        # Playwright E2E 測試（真實 Electron App）
+resources/                  # 圖示、7-Zip
+rust/                       # CSS、圖示、授權聲明的產生器
+src/, tests/, e2e/          # 移植前的 Electron 版（1.x）
 ```
 
 ## 開發
 
 ### 前置需求
 
-- [Node.js](https://nodejs.org/) 18+
-- [npm](https://www.npmjs.com/) 9+
+- [Rust](https://rustup.rs/) —— 工具鏈版本由 `rust-toolchain.toml` 決定
+- Visual Studio Build Tools，勾選**使用 C++ 的桌面開發**
+- [Node.js](https://nodejs.org/) 只有重新產生 CSS、圖示或授權聲明時才需要
 
-### 安裝
+### 執行
 
 ```bash
 git clone https://github.com/uuuu790/HZMM.git
 cd HZMM
-npm install
-```
-
-### 開發模式執行
-
-```bash
-npm run dev
+cargo run -p hzmm-app
 ```
 
 ### 建置免安裝 exe
 
 ```bash
-npm run package
+cargo build --release -p hzmm-app
 ```
 
-輸出：`dist/HZMM Manager.exe`
+輸出：`target/release/hzmm-manager.exe`，發佈時命名為 `HZMM Manager.exe`。不需要 Visual C++ 可轉散發套件。
 
 ### 測試
 
-**526 個單元測試**（Vitest）+ **25 個 E2E 測試**（Playwright）。
-
 ```bash
-npm run test          # 單元測試（單次）
-npm run test:watch    # 單元測試（watch 模式）
-npm run test:e2e      # E2E 測試（需先建置 Electron App）
-npm run check:ipc     # 比對 window.api 契約（src/preload/api.d.ts）與 ipcMain.handle handler
-npm run check         # audit + lint + typecheck + IPC 契約 + 單元測試 一次跑完
+cargo test --workspace
+cargo clippy --workspace --all-targets
 ```
 
-單元測試在 `tests/`，針對純函式輔助；E2E 測試在 `e2e/`，會啟動真實的 Electron App。任何從 renderer 輸入建構檔案路徑的新 IPC handler，**必須**使用 `services/path-safety.js` 的 `resolveWithin`，並附上一個 traversal 測試。修改 handler 的參數或回傳形狀時，也要同步更新 `src/preload/api.d.ts`；兩者不一致時 `npm run check:ipc` 會失敗。
+測試和程式碼放在一起，只在暫存資料夾裡的假遊戲資料夾執行，不會碰到已安裝的遊戲。任何用外來輸入（壓縮檔、設定檔、頁面）組出檔案路徑的程式碼，**必須**經過 `path_safety.rs`，並附上一個 traversal 測試。
 
-### Lint
+### 產生的檔案
 
-```bash
-npm run lint          # 報告
-npm run lint:fix      # 自動修正安全規則
-```
+| 改了什麼 | 執行 |
+|----------|------|
+| UI 的 class 名稱、`crates/hzmm-app/styles/` | `node rust/gen-css.mjs <含 tailwindcss 4 的 node_modules>` |
+| 用到的圖示 | `node rust/gen-icons.mjs <含 lucide-react 的 node_modules>` |
+| `Cargo.lock` | `node rust/gen-notices.mjs` |
 
-主程序與 preload 程式碼透過 `eslint-plugin-n` 套用 Node/Electron 規則；renderer 套用 `eslint-plugin-react` + `react-hooks`。一條自訂規則禁止對 `child_process.exec` 使用 template literal —— 請改用 `spawn` 搭配 argv 陣列。
+UI 文字在 `crates/hzmm-app/i18n/`；任何語言少了一個 key，建置就會失敗。
 
 ## 授權
 
 保留一切權利（All rights reserved）。原始碼公開僅供參考與透明之用，不授權再散布。
+
+HZMM 內含的第三方軟體各自適用原本的授權：見 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)，HZMM 也會把它寫到 `%LOCALAPPDATA%/HZMM Manager`。

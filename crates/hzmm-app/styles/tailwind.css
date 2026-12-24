@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+/* Only the box that says so is a place to drag the window by (or not to), not
+   everything in it: the property is inherited, and WebView2 lays little windows
+   of its own over that area, for each piece of it. With every droplet of the
+   opening and every menu a piece, each picture moved dozens of windows, on
+   HZMM's own thread: thousands during the opening, which took twice as long,
+   and the page stood still meanwhile. So what sticks out of a no-drag box over
+   a drag strip needs the class itself. */
+@layer base {
+  * { -webkit-app-region: initial; }
+}
+@custom-variant dark (&:where(.dark, .dark *));
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Mod README markdown styles */
+.mod-readme { font-size: 14px; line-height: 1.7; color: #334155; }
+.dark .mod-readme { color: #cbd5e1; }
+.mod-readme h1 { font-size: 1.25em; font-weight: 900; margin: 1em 0 0.5em; color: #0f172a; }
+.mod-readme h2 { font-size: 1.1em; font-weight: 800; margin: 1em 0 0.4em; color: #1e293b; }
+.mod-readme h3 { font-size: 1em; font-weight: 700; margin: 0.8em 0 0.3em; color: #334155; }
+.dark .mod-readme h1 { color: #f1f5f9; }
+.dark .mod-readme h2 { color: #e2e8f0; }
+.dark .mod-readme h3 { color: #cbd5e1; }
+.mod-readme p { margin: 0.4em 0; }
+.mod-readme ul, .mod-readme ol { margin: 0.4em 0; padding-left: 1.5em; }
+/* Tailwind's preflight sets list-style: none on every ul/ol — without these
+   README lists render with no bullets and numbered steps lose their numbers. */
+.mod-readme ul { list-style: disc; }
+.mod-readme ol { list-style: decimal; }
+.mod-readme ul ul { list-style: circle; }
+.mod-readme li { margin: 0.2em 0; }
+.mod-readme li::marker { color: #94a3b8; }
+.dark .mod-readme li::marker { color: #64748b; }
+.mod-readme hr { border: none; border-top: 1px solid #e2e8f0; margin: 0.8em 0; }
+.dark .mod-readme hr { border-color: #334155; }
+.mod-readme a { color: #2563eb; text-decoration: underline; }
+.dark .mod-readme a { color: #60a5fa; }
+.mod-readme strong { font-weight: 700; color: #0f172a; }
+.dark .mod-readme strong { color: #f1f5f9; }
+/* Inline color (e.g. <span style="color:red">) should propagate into nested strong/em */
+.mod-readme [style*="color"] strong,
+.mod-readme [style*="color"] em,
+.dark .mod-readme [style*="color"] strong,
+.dark .mod-readme [style*="color"] em { color: inherit; }
+.mod-readme pre { background: #f1f5f9; border-radius: 0.75rem; padding: 0.75em 1em; overflow-x: auto; margin: 0.5em 0; font-size: 0.85em; color: #1e293b; }
+.dark .mod-readme pre { background: #1e293b; color: #e2e8f0; }
+.mod-readme pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.mod-readme code { font-family: ui-monospace, monospace; font-size: 0.9em; background: #f1f5f9; padding: 0.15em 0.4em; border-radius: 0.3em; color: #1e293b; }
+.dark .mod-readme code { background: #1e293b; color: #e2e8f0; }
+.mod-readme table { width: 100%; border-collapse: collapse; margin: 0.5em 0; font-size: 0.9em; }
+.mod-readme th { text-align: left; font-weight: 700; padding: 0.4em 0.6em; border-bottom: 2px solid #e2e8f0; color: #0f172a; }
+.dark .mod-readme th { border-color: #334155; color: #f1f5f9; }
+.mod-readme td { padding: 0.35em 0.6em; border-bottom: 1px solid #f1f5f9; }
+.dark .mod-readme td { border-color: #1e293b; }
+.mod-readme blockquote { border-left: 3px solid #e2e8f0; padding-left: 1em; margin: 0.5em 0; color: #64748b; }
+.dark .mod-readme blockquote { border-color: #334155; color: #94a3b8; }
+/* Constrain wide screenshots so they fit the modal instead of being clipped by overflow-hidden */
+.mod-readme img { max-width: 100%; height: auto; border-radius: 0.5rem; margin: 0.5em 0; }
+
+/* ============================================================
+   .nexus-description: a Nexus Mods description, set to be read.
+   Authors mix BBCode and raw HTML (centered blocks, tables, colours
+   and sizes made for nexusmods.com); bbcode.rs turns that into plain
+   blocks and names an author's size and colour (--size, --color).
+   Here: 16px text in the dialog's one column (about 85 letters to a
+   line), headings with room above them, and an author's colour at a
+   lightness that reads on this theme's background.
+   ============================================================ */
+.nexus-description { --text: 16px; font-size: var(--text); line-height: 1.75; color: #334155; overflow-wrap: break-word; }
+.dark .nexus-description { color: #d5dde8; }
+.nexus-description > :first-child { margin-top: 0; }
+.nexus-description > :last-child { margin-bottom: 0; }
+
+.nexus-description :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 0.45em; font-weight: 800; line-height: 1.35; color: #0f172a; }
+.dark .nexus-description :is(h1, h2, h3, h4, h5, h6) { color: #f8fafc; }
+.nexus-description h1 { font-size: 1.75em; }
+.nexus-description h2 { font-size: 1.6em; }
+.nexus-description h3 { font-size: 1.35em; }
+.nexus-description h4 { font-size: 1.18em; }
+.nexus-description h5 { font-size: 1em; }
+.nexus-description h6 { font-size: 0.92em; }
+/* One typeface throughout, but for code. */
+.nexus-description [style*="font-family"]:not([style*="Courier" i], [style*="mono" i], [style*="Consolas" i]) { font-family: inherit !important; }
+/* What a heading, a line or a block's edge already sets apart. */
+.nexus-description :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) { margin-top: 0.8em; }
+.nexus-description hr + :is(h1, h2, h3, h4, h5, h6),
+.nexus-description :is(div, center, blockquote, li, td, details) > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.nexus-description div + :is(h1, h2, h3, h4, h5, h6) { margin-top: 1.5em; }
+.nexus-description :is(h1, h2, h3, h4, h5, h6) + :is(div, center) { margin-top: 1em; }
+
+.nexus-description p { margin: 0.7em 0; }
+.nexus-description center, .nexus-description [style*="text-align:center"], .nexus-description [style*="text-align: center"] { text-align: center; }
+.nexus-description [style*="text-align:right"], .nexus-description [style*="text-align: right"] { text-align: right; }
+.nexus-description ul, .nexus-description ol { margin: 0.7em 0; padding-left: 1.5em; text-align: left; }
+.nexus-description ul { list-style: disc; }
+.nexus-description ol { list-style: decimal; }
+.nexus-description ul ul { list-style: circle; }
+.nexus-description li { margin: 0.45em 0; padding-left: 0.2em; }
+.nexus-description li::marker { color: #64748b; }
+.dark .nexus-description li::marker { color: #94a3b8; }
+
+.nexus-description hr { border: none; border-top: 1px solid #cbd5e1; margin: 1.75em 0; }
+.dark .nexus-description hr { border-color: #3b4a61; }
+
+.nexus-description a { color: #2563eb; text-decoration: underline; text-decoration-color: rgba(37, 99, 235, 0.4); text-underline-offset: 3px; transition: text-decoration-color 0.2s ease; }
+.nexus-description a:hover { text-decoration-color: currentColor; }
+.dark .nexus-description a { color: #7db4ff; text-decoration-color: rgba(125, 180, 255, 0.4); }
+
+.nexus-description strong, .nexus-description b { font-weight: 700; color: #0f172a; }
+.dark .nexus-description strong, .dark .nexus-description b { color: #f8fafc; }
+.nexus-description :is(h1, h2, h3, h4, h5, h6) :is(strong, b) { font-weight: inherit; }
+
+/* An author's colour keeps its hue: no lighter than half way on a light
+   page, no darker than three quarters on a dark one. */
+.nexus-description [style*="--color"] { color: var(--color); }
+@supports (color: oklch(from red l c h)) {
+  .nexus-description [style*="--color"] { color: oklch(from var(--color) min(l, 0.5) c h); }
+  .dark .nexus-description [style*="--color"] { color: oklch(from var(--color) max(l, 0.75) c h); }
+}
+/* A colour goes on into nested bold and slanted text. */
+.nexus-description [style*="color"] :is(strong, b, em, i),
+.nexus-description font[color] :is(strong, b, em, i),
+.dark .nexus-description [style*="color"] :is(strong, b, em, i),
+.dark .nexus-description font[color] :is(strong, b, em, i) { color: inherit; }
+
+/* An author's size, 1 to 7: a step from the text's own, not from the size
+   around it. */
+.nexus-description [style*="--size:1"] { font-size: calc(var(--text) * 0.85); }
+.nexus-description [style*="--size:2"] { font-size: calc(var(--text) * 0.92); }
+.nexus-description [style*="--size:3"] { font-size: var(--text); }
+.nexus-description [style*="--size:4"] { font-size: calc(var(--text) * 1.1); }
+.nexus-description [style*="--size:5"] { font-size: calc(var(--text) * 1.35); line-height: 1.5; }
+.nexus-description [style*="--size:6"] { font-size: calc(var(--text) * 1.6); line-height: 1.4; }
+.nexus-description [style*="--size:7"] { font-size: calc(var(--text) * 1.9); line-height: 1.35; }
+
+.nexus-description em, .nexus-description i { font-style: italic; }
+.nexus-description u { text-decoration: underline; text-underline-offset: 3px; }
+.nexus-description del, .nexus-description s { text-decoration: line-through; color: #94a3b8; }
+
+.nexus-description pre { background: #f1f5f9; border-radius: 0.75rem; padding: 0.9em 1.1em; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.9em 0; font-size: 0.86em; line-height: 1.6; text-align: left; color: #1e293b; }
+.dark .nexus-description pre { background: #1b2638; color: #e2e8f0; }
+.nexus-description pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.nexus-description code { font-family: ui-monospace, monospace; font-size: 0.9em; background: #f1f5f9; padding: 0.15em 0.4em; border-radius: 0.3em; box-decoration-break: clone; color: #1e293b; }
+.dark .nexus-description code { background: #1b2638; color: #e2e8f0; }
+
+.nexus-description table { border-collapse: collapse; margin: 0.9em auto; font-size: 0.95em; background: rgba(255, 255, 255, 0.5); border-radius: 0.5rem; overflow: hidden; }
+.dark .nexus-description table { background: rgba(30, 41, 59, 0.45); }
+.nexus-description th { text-align: left; font-weight: 700; padding: 0.55em 1em; background: rgba(100, 116, 139, 0.12); color: #0f172a; }
+.dark .nexus-description th { background: rgba(148, 163, 184, 0.14); color: #f8fafc; }
+.nexus-description td { padding: 0.5em 1em; border-top: 1px solid rgba(148, 163, 184, 0.25); }
+.dark .nexus-description td { border-top-color: rgba(100, 116, 139, 0.3); }
+
+.nexus-description blockquote { border-left: 3px solid #cbd5e1; padding: 0.6em 0 0.6em 1.1em; margin: 0.9em 0; background: rgba(100, 116, 139, 0.06); border-radius: 0 0.5rem 0.5rem 0; }
+.dark .nexus-description blockquote { border-color: #475569; background: rgba(148, 163, 184, 0.07); }
+
+/* Images: centered, huge uploads shrunk to fit. */
+.nexus-description img { max-width: 100%; height: auto; border-radius: 0.5rem; margin: 0.9em auto; display: block; }
+.dark .nexus-description img { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
+
+.nexus-description details { margin: 0.7em 0; padding: 0.6em 1em; border-radius: 0.5rem; background: rgba(100, 116, 139, 0.06); border: 1px solid rgba(148, 163, 184, 0.25); }
+.dark .nexus-description details { background: rgba(148, 163, 184, 0.06); border-color: rgba(100, 116, 139, 0.35); }
+.nexus-description summary { cursor: pointer; font-weight: 600; color: #0f172a; user-select: none; }
+.dark .nexus-description summary { color: #f8fafc; }
+.nexus-description details[open] summary { margin-bottom: 0.4em; }
+
+/* Raw HTML: <font size>. */
+.nexus-description font[size="1"] { font-size: calc(var(--text) * 0.85); }
+.nexus-description font[size="2"] { font-size: calc(var(--text) * 0.92); }
+.nexus-description font[size="4"] { font-size: calc(var(--text) * 1.1); }
+.nexus-description font[size="5"] { font-size: calc(var(--text) * 1.35); }
+.nexus-description font[size="6"] { font-size: calc(var(--text) * 1.6); }
+.nexus-description font[size="7"] { font-size: calc(var(--text) * 1.9); }

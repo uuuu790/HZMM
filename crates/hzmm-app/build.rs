@@ -1,0 +1,136 @@
+use serde_json::{Map, Value};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+fn main() {
+    exe_resources();
+    i18n();
+}
+
+/// The exe's manifest: Windows 10/11, sharp at every display scale
+/// (per-monitor DPI from the first line of main, as Electron's exe), and
+/// version 6 of the common controls, whose task dialog the native message
+/// boxes use (custom button labels, as Electron's).
+const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>
+"#;
+
+/// Exe icon, manifest and version resource (Explorer's Details tab, the
+/// taskbar). The texts are 1.x's, so Task Manager names it as before.
+fn exe_resources() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let mut res = winresource::WindowsResource::new();
+        res.set_manifest(MANIFEST);
+        res.set_icon("../../resources/icon.ico")
+            .set("ProductName", "HZMM Manager")
+            .set("FileDescription", "HumanitZ Mod Manager")
+            .set("CompanyName", "")
+            .set("LegalCopyright", "Copyright © 2026 HZMM Manager")
+            .set("OriginalFilename", "HZMM Manager.exe")
+            .set("InternalName", "HZMM Manager");
+        if let Err(e) = res.compile() {
+            println!("cargo:warning=winresource: {e}");
+        }
+        // webview.rs's variable, in the exe's export table, where RivaTuner
+        // Statistics Server looks for it.
+        println!("cargo:rustc-link-arg-bins=/EXPORT:RTSSHooksCompatibility,DATA");
+        // The DLLs the exe is linked to come from System32 alone (0x800), not
+        // from the folder it runs in first (shell::load_only_windows_dlls).
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
+    println!("cargo:rerun-if-changed=../../resources/icon.ico");
+}
+
+/// The language picker's order; zh-TW is the reference language.
+const LANGUAGES: [&str; 7] = ["zh-TW", "en", "ja", "ko", "ru", "de", "fr"];
+
+/// i18n/<lang>.json → `$OUT_DIR/i18n.rs`: a `Texts` struct with one field
+/// per key and a static per language, so a missing or misspelt key is a
+/// compile error. Refuses (as the React build's i18n-completeness test did) a
+/// language whose keys differ from zh-TW's or that has an empty text.
+fn i18n() {
+    let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("i18n");
+    let tables: Vec<(&str, Map<String, Value>)> = LANGUAGES
+        .iter()
+        .map(|lang| {
+            let path = dir.join(format!("{lang}.json"));
+            println!("cargo:rerun-if-changed={}", path.display());
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let map: Map<String, Value> = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            (*lang, map)
+        })
+        .collect();
+
+    let reference: Vec<&str> = tables[0].1.keys().map(String::as_str).collect();
+    let mut problems = Vec::new();
+    for (lang, map) in &tables {
+        problems.extend(reference.iter().filter(|k| !map.contains_key(**k)).map(|k| format!("{lang} is missing `{k}`")));
+        for (k, v) in map {
+            if !tables[0].1.contains_key(k) {
+                problems.push(format!("{lang} has a key zh-TW lacks: `{k}`"));
+            }
+            match v.as_str() {
+                Some("") => problems.push(format!("{lang}.{k} is empty")),
+                None => problems.push(format!("{lang}.{k} is not text")),
+                Some(_) => {}
+            }
+        }
+    }
+    if !problems.is_empty() {
+        panic!("i18n/*.json:\n{}", problems.join("\n"));
+    }
+
+    let field = |k: &str| if k == "type" { "r#type".to_string() } else { k.to_string() };
+    let static_name = |lang: &str| lang.replace('-', "_").to_uppercase();
+    let mut out = String::from("// Generated by build.rs from i18n/*.json: do not edit.\n\n");
+    out.push_str("/// One language's UI text: one field per key of i18n/*.json.\n#[allow(non_snake_case)]\npub struct Texts {\n");
+    for &k in &reference {
+        writeln!(out, "    pub {}: &'static str,", field(k)).unwrap();
+    }
+    out.push_str("}\n\n");
+    for (lang, map) in &tables {
+        writeln!(out, "pub static {}: Texts = Texts {{", static_name(lang)).unwrap();
+        for &k in &reference {
+            writeln!(out, "    {}: {:?},", field(k), map[k].as_str().unwrap()).unwrap();
+        }
+        out.push_str("};\n\n");
+    }
+    out.push_str("/// Every language with its code, in the language picker's order.\n");
+    writeln!(out, "pub static ALL: [(&str, &Texts); {}] = [", LANGUAGES.len()).unwrap();
+    for (lang, _) in &tables {
+        writeln!(out, "    ({lang:?}, &{}),", static_name(lang)).unwrap();
+    }
+    out.push_str("];\n\nimpl Texts {\n    /// A text by a key chosen at run time.\n");
+    out.push_str("    pub fn get(&self, key: &str) -> Option<&'static str> {\n        Some(match key {\n");
+    for &k in &reference {
+        writeln!(out, "            {k:?} => self.{},", field(k)).unwrap();
+    }
+    out.push_str("            _ => return None,\n        })\n    }\n}\n");
+
+    let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("i18n.rs");
+    std::fs::write(&dest, out).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+}

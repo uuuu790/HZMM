@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!--
+  The app's page. page.rs fills the {{…}} slots at start-up: the UI language,
+  the dark class and theme colours from the settings (so the first frame is
+  already in the user's look; the Electron preload did this for the splash),
+  the splash's colours and status line, which splash plays, and the
+  stylesheets and scripts, all embedded in the exe. Dioxus adds its own
+  loader in front of the first closing body tag it finds (so that tag must
+  not appear anywhere above the real one) and renders the app into #root.
+-->
+<html lang="{{LANG}}"{{HTML_ATTRS}}>
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Electron's policy, plus what Dioxus needs: its inline loader and eval
+         (scripts), its edits socket on 127.0.0.1; the hzmm protocol serves
+         the icon and the splash clip. No images from 'self': Dioxus answers
+         those from the disk, and a relative one in a mod's README with a bad
+         %-escape ends the app there. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src http://hzmm.localhost data: https:; media-src http://hzmm.localhost; connect-src 'self' ws://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-src 'none'; form-action 'none'" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HZMM Manager</title>
+    <style>{{SPLASH_VARS}}</style>
+    <style>
+{{SPLASH_CSS}}
+    </style>
+    <style>
+{{APP_CSS}}
+    </style>
+  </head>
+  <body>
+    <div id="splash-screen" aria-hidden="true">
+      <div id="splash-bg"></div>
+      <div id="splash-wave"></div>
+      <div id="splash-mark">
+        <div id="splash-halo"></div>
+        <div id="splash-drips">
+          <div class="drip" style="--a: 8deg; --r: 92px; --s: 13.5px; --d: 0s; --bob: 1.3s"><i></i></div>
+          <div class="drip" style="--a: 62deg; --r: 78px; --s: 9px; --d: 0.06s; --bob: 1.7s"><i></i></div>
+          <div class="drip" style="--a: 118deg; --r: 96px; --s: 12px; --d: 0.02s; --bob: 1.5s"><i></i></div>
+          <div class="drip" style="--a: 176deg; --r: 74px; --s: 8px; --d: 0.1s; --bob: 1.9s"><i></i></div>
+          <div class="drip" style="--a: 228deg; --r: 90px; --s: 14px; --d: 0.01s; --bob: 1.4s"><i></i></div>
+          <div class="drip" style="--a: 286deg; --r: 82px; --s: 10px; --d: 0.07s; --bob: 1.6s"><i></i></div>
+          <div class="drip" style="--a: 330deg; --r: 100px; --s: 6.5px; --d: 0.12s; --bob: 1.2s"><i></i></div>
+          <div class="drip sat" style="--a: 8deg; --r: 92px; --s: 6.8px; --d: 0.14s;"><i></i></div>
+          <div class="drip sat" style="--a: 62deg; --r: 78px; --s: 4.5px; --d: 0.23s;"><i></i></div>
+          <div class="drip sat" style="--a: 118deg; --r: 96px; --s: 6px; --d: 0.22s;"><i></i></div>
+          <div class="drip sat" style="--a: 176deg; --r: 74px; --s: 4px; --d: 0.24s;"><i></i></div>
+          <div class="drip sat" style="--a: 228deg; --r: 90px; --s: 7px; --d: 0.18s;"><i></i></div>
+          <div class="drip sat" style="--a: 286deg; --r: 82px; --s: 5px; --d: 0.27s;"><i></i></div>
+          <div class="drip sat" style="--a: 330deg; --r: 100px; --s: 3.3px; --d: 0.26s;"><i></i></div>
+        </div>
+        <div id="splash-emblem">
+          <div id="splash-body">
+            <div id="splash-logo"></div>
+            <div id="splash-spin">
+              <video id="splash-liquid" src="http://hzmm.localhost/splash-liquid.webm" muted playsinline disablepictureinpicture preload="auto"></video>
+            </div>
+          </div>
+        </div>
+        <div id="splash-name">HZMM</div>
+        <div id="splash-sub">HUMANITZ MOD MANAGER</div>
+      </div>
+      <div id="splash-status"><div id="splash-dots"><i></i><i></i><i></i></div></div>
+    </div>
+    <script>{{SPLASH_LAUNCH}}</script>
+    <script>
+{{SPLASH_JS}}
+    </script>
+    <script>
+{{PAGE_JS}}
+    </script>
+    <div id="root"></div>
+  </body>
+</html>

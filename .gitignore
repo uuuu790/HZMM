@@ -66,3 +66,6 @@ report-inbox/puller/target/
 report-inbox/bin/
 report-inbox/worker/.wrangler/
 reports/
+
+# Rust build output
+/target/

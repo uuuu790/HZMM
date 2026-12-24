@@ -1,0 +1,5 @@
+# The C runtime is linked into the exe (as Chromium did for 1.x), so HZMM
+# starts on a PC without the Visual C++ 2015-2022 redistributable. The C/C++
+# dependencies built by cc (unrar, bzip2, lzma, ring) follow with /MT.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

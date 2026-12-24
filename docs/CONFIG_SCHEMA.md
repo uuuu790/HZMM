@@ -2,7 +2,7 @@
 
 > `hzmm.config.json` specification for mod authors who want a rich config editor in HZMM.
 >
-> Version: **1.4**. The behavior described here ships in HZMM v1.7.0.
+> Version: **1.4**. The behavior described here is HZMM 2.0's. HZMM 1.7 reads the same schemas; where [the Lua syntax check](#saving) differs, the text says so.
 > Schemas written for 1.0–1.3 keep working unchanged. What HZMM writes did change: the [keybind format](#keybind), string escaping, and [quoting that follows the schema type](#how-values-are-written), so an edited value can come back as a different Lua type.
 
 ---
@@ -159,7 +159,7 @@ For one small example per feature, plus a complete mod that uses every widget, s
 | Text escaping | Quoted Lua strings are unescaped when read (`\\` `\"` `\'` `\n` `\t` `\r`) and escaped when written. Quotes, apostrophes and Windows paths no longer break `config.lua`, and a backslash the player types stays a backslash (≤ 1.6.0 wrote it raw, so a typed `\t` became a tab). |
 | `select` quoting | `select` values are written quoted when the options are strings, and bare when every option value is a number or boolean. Before, switching on an optional `select` wrote a bare identifier (`Mode = Hard,`, which Lua reads as `nil`). |
 | Numeric validation | An `int` / `float` edit that isn't a valid number is never written. It reverts when the field loses focus, and again at save. No more `MaxHealth = ,`. A key without a `type` gets its widget from the value the file had, so typing can't turn a number box into a text box. |
-| Lua syntax check | Before writing a `.lua` config, HZMM parses the new text. If it would not load, the save is refused, the file is left untouched and the toast names the line. The check is skipped when the file on disk already fails it (for example Lua 5.4's `<const>`). |
+| Lua syntax check | Before writing a `.lua` config, HZMM parses the new text. If it would not load, the save is refused, the file is left untouched and the toast names the line. The check is skipped when the file on disk already fails it (for example it already has a syntax error). HZMM 1.x parsed with Lua 5.3's grammar, so it also skipped files that use Lua 5.4's `<const>` or `<close>`; HZMM 2.0 parses Lua 5.4, which UE4SS runs (see [Saving](#saving)). |
 | Root table | HZMM reads the table your file returns. Only its first-level fields bind to schema rows; helper tables, other globals and keys inside sub-tables are ignored. See [Which table HZMM edits](#which-table-hzmm-edits). |
 | Read-only values | A value HZMM can't rewrite safely (spread over several lines, sharing its line with another statement, a `function`, …) is shown read-only and written back unchanged. See [Read-only values](#read-only-values). |
 | Optional keys | Switching a key on adds a missing comma to the line before it, expands a one-line empty root table (`return {}`), writes globals without a comma and before a trailing `return`, writes INI keys inside their `[Section]`, and keeps CRLF line endings. Switching it off removes every line of the key. When HZMM can't do either safely, it shows an error and the switch doesn't move. An optional `select` without a `default` starts at its first option. |
@@ -686,9 +686,9 @@ Several conditions must all hold (AND). There is no OR or NOT.
 |:--|:--|:--|:--|
 | `path` | string | (required) | Relative path under the chosen base. |
 | `relativeTo` | `"game"` \| `"mod"` | `"game"` | `"game"` resolves under the HumanitZ install root. `"mod"` resolves under the mod's own folder. |
-| `action` | `"open"` \| `"reveal"` | `"open"` | `"open"` opens the file with its default program. `"reveal"` opens the containing folder with the file selected. |
+| `action` | `"open"` \| `"reveal"` | `"open"` | `"open"` opens the folder, or a text or settings file with its default program (see below). `"reveal"` opens the containing folder with the file selected. |
 
-The path is resolved in the main process and may not leave its base (`..` escapes are blocked). Executable file types are always revealed, never opened. If the file doesn't exist, the player gets a "File not found" toast.
+The path is resolved by HZMM and may not leave its base (`..` escapes are blocked). `"open"` opens a folder, or a file whose name ends in `.txt`, `.log`, `.md`, `.ini`, `.cfg`, `.conf`, `.json`, `.toml`, `.yaml`, `.yml`, `.xml` or `.lua`; any other file is revealed in its folder instead. If the file doesn't exist, the player gets a "File not found" toast.
 
 ---
 
@@ -927,7 +927,7 @@ Nothing is written until the player clicks Save. In comment mode there are no de
 ## Saving
 
 - Before writing, HZMM reverts invalid numeric edits and clamps edited out-of-range numbers (see [min / max](#key--min--max)).
-- **Lua syntax check (`.lua` files).** HZMM parses the new text (luaparse, Lua 5.3 grammar). If it fails to parse while the current file on disk parses fine (or doesn't exist yet), the save is refused and nothing is written. The toast reads "Syntax error on line N of `<file>` — not saved" in the app language, with luaparse's message (for example `'}' expected near 'Hard'`) underneath. If the file on disk already fails to parse (for example it uses Lua 5.4-only syntax such as `<const>`), the check is skipped rather than blocking saves. The check is syntax only. Files other than `.lua` are not validated.
+- **Lua syntax check (`.lua` files).** HZMM 2.0 parses the new text with the Lua 5.4 grammar UE4SS runs (for 1.x, see the end of this item). If it fails to parse while the current file on disk parses fine (or doesn't exist yet), the save is refused and nothing is written. The toast reads "Syntax error on line N of `<file>` — not saved" in the app language, with the parser's message underneath (for example ``expected `}` after last field`` for `{ 1, 2 3 }`, a comma missing). If the file on disk already fails to parse (for example it already has a syntax error), the check is skipped rather than blocking saves. The check is syntax only. Files other than `.lua` are not validated. HZMM 1.x parsed with luaparse's Lua 5.3 grammar instead: its messages read differently (for example `'}' expected near 'Hard'`), and it skipped the check for files that use Lua 5.4's `<const>` or `<close>`, which HZMM 2.0 checks.
 - Writes are atomic (temp file, then rename). HZMM keeps no backup copy.
 - If a save fails, the error toast names the file and the reason. It stays 12 seconds (other toasts 3), can be closed with ×, and the next save's result replaces it. The editor keeps the unsaved edits, so the player can fix the value and save again.
 - Files are read and written as UTF-8.
@@ -1070,7 +1070,7 @@ HZMM reads the schema and the config file every time the editor opens, so you ca
 | A row shows a lock icon and a Read-only pill | The line can't be rewritten safely: see [Read-only values](#read-only-values). Hover the value for the reason. |
 | A row is greyed out | The section's `enableKey` is `false`, or it's an optional key that is switched off. |
 | Switching an optional key on or off shows an error | HZMM couldn't add or remove the line safely, and nothing changed. See [optional](#key--optional-12) for the reasons. |
-| Save refused: "Syntax error on line N of …" | Nothing was written. HZMM refuses a save whose result wouldn't load. This usually means the file has a construct HZMM misread. Edit that part by hand, and please report the file on [HZMM's issue tracker](https://github.com/uuuu790/HZMM/issues). If the file on disk already fails the check (for example it uses `<const>`), HZMM can't check it and saves anyway, so test such files with Lua after editing. |
+| Save refused: "Syntax error on line N of …" | Nothing was written. HZMM refuses a save whose result wouldn't load. This usually means the file has a construct HZMM misread. Edit that part by hand, and please report the file on [HZMM's issue tracker](https://github.com/uuuu790/HZMM/issues). If the file on disk already fails the check (for example it already has a syntax error), HZMM can't check it and saves anyway, so test such files with Lua after editing. HZMM 1.x couldn't check files that use Lua 5.4's `<const>` or `<close>` either. |
 | No option highlighted, or ↺ always visible on a `select` | The value in the file (or the `default`) doesn't exactly match an option. Case matters, and so does `2` vs `2.0` (`2` and `"2"` are the same). |
 | The description shows `{eval: …}` literally | The expression uses something outside the [grammar](#description-tokens), or divides by zero. |
 | A hotkey doesn't fire | Use the [keybind helper](#keybind). Values saved by HZMM ≤ 1.6.0 (`"Ctrl+1"`) stay in the old form until the player saves again, so fall back to a default when `ParseKeybind` returns nil. |
