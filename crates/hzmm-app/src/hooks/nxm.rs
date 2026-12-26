@@ -66,12 +66,14 @@ pub fn on_install_started() {
 
 /// `updated`: the link hit an installed mod and went through the update
 /// path (state kept, previous version archived).
-pub fn on_install_done(updated: bool) {
+pub fn on_install_done(mod_id: i64, file_id: i64, updated: bool) {
     let t = t();
+    crate::hooks::update_checker::on_file_landed(mod_id, file_id);
     add_toast(if updated { t.updateModSuccess } else { t.nxmInstallDone }, ToastKind::Success);
     spawn_forever(async move {
         refresh_mods(false).await;
-        // Checked again so the update badges clear without a restart.
+        // Checked again: the stored verdict would bring the badge back at
+        // the next start.
         if updated {
             crate::hooks::update_checker::run_check(true).await;
         }

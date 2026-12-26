@@ -5,10 +5,12 @@
 use crate::bridge::{call, call_untracked};
 use crate::hooks::guard::guard_game_running;
 use crate::hooks::mods::{refresh_mods, NEXUS_API_KEY};
-use crate::hooks::toast::{add_toast, ToastKind};
-use crate::state::{show_error_toast, t};
+use crate::hooks::nxm::NXM_ENABLED;
+use crate::hooks::toast::{add_toast, add_toast_with, ToastAction, ToastKind, ToastOptions};
+use crate::state::{nexus_key_toast_options, show_error_toast, t};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use hzmm_core::nexus::Validation;
 use hzmm_core::types::UpdateCheckResult;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -33,6 +35,10 @@ pub static UPDATE_MAP: GlobalMemo<HashMap<String, UpdateCheckResult>> = Memo::gl
     }
     map
 });
+
+/// The key's account is known to have no Premium: Nexus gives it no download
+/// links through the API, only on its site.
+static FREE_ACCOUNT: GlobalSignal<bool> = Signal::global(|| false);
 
 /// Distinct outdated mods: the sidebar badge.
 pub static UPDATE_COUNT: GlobalMemo<usize> = Memo::global(|| RESULTS.read().iter().filter(|r| r.outdated).count());
@@ -80,6 +86,92 @@ pub fn on_download_progress(percent: i32) {
     }
 }
 
+/// Whether HZMM can download updates itself, as far as is known: with a key,
+/// unless its account is a free one. If not, the update buttons open Nexus.
+/// Read during render, it re-renders the component when that changes.
+pub fn can_download() -> bool {
+    !NEXUS_API_KEY.read().is_empty() && !*FREE_ACCOUNT.read()
+}
+
+/// Another key: its account isn't known yet.
+pub fn on_key_changed() {
+    if *FREE_ACCOUNT.peek() {
+        *FREE_ACCOUNT.write() = false;
+    }
+}
+
+/// Asks Nexus about the key's account (core keeps the answer for five
+/// minutes) and sets the update buttons by it; without an answer they stay as
+/// they are.
+async fn check_account() -> Validation {
+    // Only asks Nexus: quitting doesn't wait for it.
+    let account = call_untracked(hzmm_core::nexus::validate).await;
+    let free = match account {
+        Validation::NotPremium { .. } => true,
+        Validation::Network { .. } => return account,
+        _ => false,
+    };
+    if *FREE_ACCOUNT.peek() != free {
+        *FREE_ACCOUNT.write() = free;
+    }
+    account
+}
+
+/// Before a download: whether Nexus refuses it to the key's account. The
+/// toast says why and leads on: to the update on Nexus's site (`info`, when
+/// it is about one mod), or to the key in Settings.
+async fn account_refused(info: Option<UpdateCheckResult>) -> bool {
+    let account = check_account().await;
+    let t = t();
+    let (why, options) = match (account, info) {
+        (Validation::NotPremium { .. }, Some(info)) => {
+            (t.nexusPremiumRequired, ToastOptions::long_with(ToastAction::new(t.viewOnNexus, move || open_update_page(&info))))
+        }
+        (Validation::NotPremium { .. }, None) => (t.nexusPremiumRequired, ToastOptions::default()),
+        (Validation::Invalid { .. }, _) => (t.nexusApiKeyInvalid, nexus_key_toast_options()),
+        _ => return false,
+    };
+    add_toast_with(format!("{}: {why}", t.updateModFailed), ToastKind::Error, options);
+    true
+}
+
+/// Where Nexus's site has the update. With its "Mod Manager Download" links
+/// coming to HZMM that is the new file's own download, whose link updates the
+/// mod here; else the mod's page.
+fn update_page(info: &UpdateCheckResult, one_click: bool) -> String {
+    let page = format!("https://www.nexusmods.com/humanitz/mods/{}", info.mod_id);
+    match info.latest_file_id.flatten() {
+        Some(file_id) if one_click && file_id > 0 => format!("{page}?tab=files&file_id={file_id}&nmm=1"),
+        _ => page,
+    }
+}
+
+fn open_update_page(info: &UpdateCheckResult) {
+    // Such a link needs a key to install (free accounts' too).
+    let one_click = *NXM_ENABLED.peek() && !NEXUS_API_KEY.peek().is_empty();
+    crate::shell::open_external(update_page(info, one_click));
+}
+
+/// The file that was offered as the update of `mod_id` is in place: the
+/// verdict is settled. False when there was no such offer.
+fn settle(results: &mut [UpdateCheckResult], mod_id: i64, file_id: i64) -> bool {
+    let mut settled = false;
+    for r in results.iter_mut().filter(|r| r.outdated && r.mod_id == mod_id && r.latest_file_id.flatten() == Some(file_id)) {
+        r.outdated = false;
+        settled = true;
+    }
+    settled
+}
+
+/// A file of a mod landed: its row stops offering it at once. The check that
+/// follows takes seconds, in which the button would fetch the same file again.
+pub fn on_file_landed(mod_id: i64, file_id: i64) {
+    let mut results = RESULTS.peek().clone();
+    if settle(&mut results, mod_id, file_id) {
+        *RESULTS.write() = results;
+    }
+}
+
 fn set_updating(mod_id: Option<i64>) {
     if *UPDATING_MOD_ID.peek() != mod_id {
         *UPDATING_MOD_ID.write() = mod_id;
@@ -99,6 +191,12 @@ pub async fn run_check(force: bool) {
         let outdated = payload.results.iter().filter(|r| r.outdated).count();
         let now = chrono::Utc::now().timestamp_millis();
         *RESULTS.write() = payload.results;
+        if outdated > 0 {
+            // What the update buttons can do, for a key's account.
+            spawn_forever(async {
+                check_account().await;
+            });
+        }
         if announces(force, payload.checked_at, now, outdated, NOTIFIED.with(Cell::get)) {
             NOTIFIED.with(|n| n.set(true));
             let t = t();
@@ -125,19 +223,19 @@ fn update_file(info: &UpdateCheckResult) -> impl std::future::Future<Output = Re
         let Some(file_id) = file_id.filter(|id| *id > 0) else { return Err("Invalid file id".to_string()) };
         call(move |c| hzmm_core::nexus::update_file(c, mod_id, file_id, version.as_deref()))
             .await
-            .map(|_| ())
+            .map(|_| on_file_landed(mod_id, file_id))
             .map_err(|e| e.message)
     }
 }
 
-/// A row's update button. Without an API key the download link can't be
-/// had: the mod's Nexus page opens instead.
+/// A row's update button. Without an API key, or with a free account's, the
+/// download link can't be had: Nexus opens instead.
 pub fn handle_update_mod(info: UpdateCheckResult) {
     if *UPDATE_ALL_BUSY.peek() {
         return;
     }
-    if NEXUS_API_KEY.peek().is_empty() {
-        crate::shell::open_external(format!("https://www.nexusmods.com/humanitz/mods/{}", info.mod_id));
+    if !can_download() {
+        open_update_page(&info);
         return;
     }
     if UPDATE_BUSY.with(Cell::get) {
@@ -150,16 +248,18 @@ pub fn handle_update_mod(info: UpdateCheckResult) {
         }
         UPDATE_BUSY.with(|b| b.set(true));
         set_updating(Some(info.mod_id));
-        let update = update_file(&info);
+        let info = info.clone();
         spawn_forever(async move {
-            let t = t();
-            match update.await {
-                Ok(()) => {
-                    add_toast(t.updateModSuccess, ToastKind::Success);
-                    refresh_mods(false).await;
-                    run_check(true).await;
+            if !account_refused(Some(info.clone())).await {
+                let t = t();
+                match update_file(&info).await {
+                    Ok(()) => {
+                        add_toast(t.updateModSuccess, ToastKind::Success);
+                        refresh_mods(false).await;
+                        run_check(true).await;
+                    }
+                    Err(message) => show_error_toast(t.updateModFailed, &message),
                 }
-                Err(message) => show_error_toast(t.updateModFailed, &message),
             }
             UPDATE_BUSY.with(|b| b.set(false));
             set_updating(None);
@@ -175,6 +275,11 @@ async fn update_all(targets: Vec<UpdateCheckResult>) {
     }
     UPDATE_BUSY.with(|b| b.set(true));
     *UPDATE_ALL_BUSY.write() = true;
+    if account_refused(None).await {
+        UPDATE_BUSY.with(|b| b.set(false));
+        *UPDATE_ALL_BUSY.write() = false;
+        return;
+    }
     let (mut ok, mut failed) = (0, 0);
     let total = targets.len();
     for (i, info) in targets.iter().enumerate() {
@@ -198,7 +303,7 @@ async fn update_all(targets: Vec<UpdateCheckResult>) {
 
 /// One question for the whole batch while the game runs, not one per mod.
 pub fn handle_update_all() {
-    if *UPDATE_ALL_BUSY.peek() || UPDATE_BUSY.with(Cell::get) || NEXUS_API_KEY.peek().is_empty() {
+    if *UPDATE_ALL_BUSY.peek() || UPDATE_BUSY.with(Cell::get) || !can_download() {
         return;
     }
     let targets: Vec<UpdateCheckResult> =
@@ -213,7 +318,33 @@ pub fn handle_update_all() {
 
 #[cfg(test)]
 mod tests {
-    use super::{announces, update_map_key};
+    use super::{announces, settle, update_map_key, update_page};
+    use hzmm_core::types::UpdateCheckResult;
+
+    fn offer(mod_id: i64, file_id: i64) -> UpdateCheckResult {
+        UpdateCheckResult { mod_id, outdated: true, latest_file_id: Some(Some(file_id)), ..Default::default() }
+    }
+
+    #[test]
+    fn a_landed_file_settles_only_the_offer_of_that_file() {
+        // Two files of one page, and another mod.
+        let mut results = vec![offer(200, 645), offer(200, 640), offer(143, 645)];
+        assert!(settle(&mut results, 200, 645));
+        assert_eq!(results.iter().map(|r| r.outdated).collect::<Vec<_>>(), [false, true, true]);
+        // Settled already; another file than the one offered (an older one).
+        assert!(!settle(&mut results, 200, 645));
+        assert!(!settle(&mut results, 143, 600));
+        assert_eq!(results.iter().filter(|r| r.outdated).count(), 2);
+    }
+
+    #[test]
+    fn the_update_page_is_the_files_download_when_its_link_comes_back() {
+        let page = "https://www.nexusmods.com/humanitz/mods/200";
+        assert_eq!(update_page(&offer(200, 645), true), format!("{page}?tab=files&file_id=645&nmm=1"));
+        assert_eq!(update_page(&offer(200, 645), false), page);
+        // Which file it is isn't known.
+        assert_eq!(update_page(&UpdateCheckResult { mod_id: 200, outdated: true, ..Default::default() }, true), page);
+    }
 
     #[test]
     fn only_a_fresh_start_up_check_with_updates_announces_once() {

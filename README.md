@@ -122,7 +122,7 @@ A single, polished desktop app — no command line, no guesswork.
 - **HumanitZ** installed via Steam (HZMM auto-detects the install path)
 - The [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) — part of Windows 11, and on most Windows 10 PCs already; where it is missing, HZMM says so and opens Microsoft's download page
 - UE4SS is **deployed automatically** by HZMM; you don't need to install it yourself
-- A free [Nexus Mods](https://www.nexusmods.com/) API key is optional — only needed to install mods through the in-app Nexus browser
+- A free [Nexus Mods](https://www.nexusmods.com/) API key is optional — only needed to install mods through the in-app Nexus browser or the site's **Mod Manager Download** button
 
 ### Download
 
@@ -148,7 +148,7 @@ HZMM looks up the install path through the Steam registry. If detection fails (e
 <details>
 <summary><strong>Do I need to pay to use the Nexus browser?</strong></summary>
 
-No. Browsing, searching, and sorting work anonymously and for free. Installing a mod *through the app* requires a Nexus API key — and Nexus restricts API-based downloads to Premium accounts. You can always download from the Nexus site in your browser and drag the file into HZMM instead.
+No. Browsing, searching, and sorting work anonymously and for free. Installing a mod *through the app* requires a Nexus API key — and Nexus restricts API-based downloads to Premium accounts. You can always download from the Nexus site in your browser and drag the file into HZMM instead. Or let a free account do it in one click: add your API key in Settings, turn on **One-click install from Nexus**, and **Mod Manager Download** on the Nexus site installs and updates mods in HZMM.
 </details>
 
 <details>

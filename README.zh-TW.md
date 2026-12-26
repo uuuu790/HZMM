@@ -122,7 +122,7 @@
 - 透過 Steam 安裝的 **HumanitZ**（HZMM 會自動偵測安裝路徑）
 - [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) —— Windows 11 內建，Windows 10 大多已安裝；缺少時 HZMM 會告訴你，並開啟微軟的下載頁面
 - UE4SS 由 HZMM **自動部署**，你不需要自己安裝
-- 免費的 [Nexus Mods](https://www.nexusmods.com/) API 金鑰為選用 —— 只有透過 App 內 Nexus 瀏覽器安裝 mod 時才需要
+- 免費的 [Nexus Mods](https://www.nexusmods.com/) API 金鑰為選用 —— 只有透過 App 內 Nexus 瀏覽器，或 Nexus 網站的 **Mod Manager Download** 按鈕安裝 mod 時才需要
 
 ### 下載
 
@@ -148,7 +148,7 @@ HZMM 透過 Steam 登錄檔查詢安裝路徑。若偵測失敗（例如非標�
 <details>
 <summary><strong>用 Nexus 瀏覽器要付費嗎？</strong></summary>
 
-不用。瀏覽、搜尋、排序都可匿名且免費使用。但「透過 App 安裝」mod 需要 Nexus API 金鑰 —— 而 Nexus 將 API 下載限定給 Premium 帳號。你也可以改用瀏覽器從 Nexus 網站下載，再把檔案拖進 HZMM。
+不用。瀏覽、搜尋、排序都可匿名且免費使用。但「透過 App 安裝」mod 需要 Nexus API 金鑰 —— 而 Nexus 將 API 下載限定給 Premium 帳號。你也可以改用瀏覽器從 Nexus 網站下載，再把檔案拖進 HZMM。免費帳號也能一鍵完成：在設定填入 API 金鑰、開啟「Nexus 網站一鍵安裝」，之後在 Nexus 網站按 **Mod Manager Download**，HZMM 就會自動安裝或更新。
 </details>
 
 <details>

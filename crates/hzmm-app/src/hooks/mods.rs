@@ -448,6 +448,7 @@ pub fn handle_import_files() {
 pub fn handle_set_nexus_api_key(key: String) {
     *NEXUS_API_KEY.write() = key.clone();
     persist_setting("nexusApiKey", Value::String(key));
+    crate::hooks::update_checker::on_key_changed();
 }
 
 /// The selection resolved to stable mod keys, in selection order.

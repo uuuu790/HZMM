@@ -23,6 +23,8 @@
 //! - GAME_FOLDER_INVALID: the game folder is not a HumanitZ install (moved,
 //!   removed, or accepted wrongly by an earlier version); same sentence as
 //!   choosing such a folder.
+//! - Nexus's two refusals (mods_download): the key's account has no Premium,
+//!   the key is wrong.
 
 use super::jsre::Re;
 use std::sync::LazyLock;
@@ -45,7 +47,7 @@ pub struct PlainError {
 /// The first entries of PLAIN_ERRORS: HZMM's own update codes.
 const UPDATE_ERRORS: usize = 4;
 
-static PLAIN_ERRORS: LazyLock<[PlainError; 11]> = LazyLock::new(|| {
+static PLAIN_ERRORS: LazyLock<[PlainError; 13]> = LazyLock::new(|| {
     let e = |pattern: &str, flags: &str, key: &'static str, fallback: &'static str| PlainError {
         re: Re::new(pattern, flags),
         key,
@@ -124,6 +126,8 @@ static PLAIN_ERRORS: LazyLock<[PlainError; 11]> = LazyLock::new(|| {
             "HZMM couldn't tell where this archive's files go, so your previous version was put back. Install it by hand as its mod page describes.",
         ),
         e(r"\bGAME_FOLDER_INVALID\b", "", "pathInvalid", "Selected folder is not a valid HumanitZ game directory"),
+        e(r"Premium account required for API downloads", "", "nexusPremiumRequired", "Nexus Premium members only"),
+        e(r"Invalid Nexus Mods API key", "", "nexusApiKeyInvalid", "API Key is invalid"),
     ]
 });
 
@@ -233,6 +237,8 @@ mod tests {
         assert_eq!(friendly_error_text(t, "Error: GAME_FOLDER_INVALID"), "<pathInvalid>");
         assert_eq!(friendly_error_text(t, "INSTALL_INCOMPLETE: x"), "<errorInstallIncomplete>");
         assert_eq!(friendly_error_text(t, "UE4SS_REGISTRY_KEPT_ASIDE"), "<errorUe4ssRegistryKept>");
+        assert_eq!(friendly_error_text(t, "Nexus Mods API: Premium account required for API downloads"), "<nexusPremiumRequired>");
+        assert_eq!(friendly_error_text(t, "Invalid Nexus Mods API key"), "<nexusApiKeyInvalid>");
         assert_eq!(friendly_error_text(t, "Download stalled (no data for 60s)"), "Download stalled (no data for 60s)");
         // No text in this language: English.
         let english = plain_error("EBUSY").unwrap().fallback;

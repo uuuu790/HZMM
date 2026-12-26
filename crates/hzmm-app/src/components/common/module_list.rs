@@ -9,10 +9,10 @@ use crate::components::{js_string, use_dom_id, Icon};
 use crate::hooks::field::use_field;
 use crate::hooks::mods::{
     handle_module_click, handle_rename_mod, handle_toggle_enable, handle_toggle_select, handle_uninstall_local_mod, mod_key,
-    NEWLY_INSTALLED, NEXUS_API_KEY, SELECTED_MODS,
+    NEWLY_INSTALLED, SELECTED_MODS,
 };
 use crate::hooks::nexus_sources::{handle_rollback_mod, strip_disabled, LINKED_MAP, ROLLBACK_MAP};
-use crate::hooks::update_checker::{handle_update_mod, update_map_key, MOD_UPDATE_PROGRESS, UPDATE_MAP, UPDATING_MOD_ID};
+use crate::hooks::update_checker::{can_download, handle_update_mod, update_map_key, MOD_UPDATE_PROGRESS, UPDATE_MAP, UPDATING_MOD_ID};
 use crate::icons::{self, IconData};
 use crate::state::{t, CONFIG_EDITOR_MOD, LINK_TARGET};
 use dioxus::prelude::*;
@@ -146,7 +146,7 @@ fn ModRow(
     // Updates run one at a time: the other rows' buttons wait.
     let update_locked = !update_busy && updating.is_some();
     let progress = *MOD_UPDATE_PROGRESS.read();
-    let has_key = !NEXUS_API_KEY.read().is_empty();
+    let can_download = can_download();
     let is_new = NEWLY_INSTALLED.read().contains(&key);
     let name = display_name(&m);
     let bare = strip_disabled(&m.filename);
@@ -220,7 +220,7 @@ fn ModRow(
             Some(p) if p < 100 => format!("{p}%"),
             _ => t.updating.to_string(),
         }
-    } else if has_key {
+    } else if can_download {
         t.updateMod.to_string()
     } else {
         t.viewOnNexus.to_string()
@@ -297,7 +297,7 @@ fn ModRow(
                             disabled: update_busy || update_locked,
                             class: "relative overflow-hidden flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-full border transition-all duration-300 active:scale-95 bg-sky-500/10 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-400/40 dark:border-sky-500/30",
                             class: if update_busy { "pointer-events-none" } else if update_locked { "opacity-50 cursor-not-allowed" } else { "hover:bg-sky-500/20 hover:border-sky-500/60 hover:-translate-y-0.5" },
-                            title: if has_key { t.updateMod } else { t.viewOnNexus },
+                            title: if can_download { t.updateMod } else { t.viewOnNexus },
                             // The download fills the button left to right; at
                             // 100 % the install is still running (spinner).
                             if update_busy {

@@ -69,7 +69,7 @@ fn dispatch(ev: CoreEvent) {
         CoreEvent::GameRunning(running) => game::on_game_running(running),
         CoreEvent::VanillaRestored { .. } => game::on_vanilla_restored(),
         CoreEvent::NxmInstallStarted { .. } => nxm::on_install_started(),
-        CoreEvent::NxmInstallDone { updated, .. } => nxm::on_install_done(updated),
+        CoreEvent::NxmInstallDone { mod_id, file_id, updated, .. } => nxm::on_install_done(mod_id, file_id, updated),
         CoreEvent::NxmInstallFailed { error, .. } => nxm::on_install_failed(error),
         CoreEvent::NxmWrongGame { .. } => nxm::on_wrong_game(),
         CoreEvent::NxmConfirmGameRunning { request_id, mod_id, file_id } => {

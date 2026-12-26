@@ -8,8 +8,8 @@ use crate::components::modals::mod_detail::ModDetailModal;
 use crate::components::{use_dom_id, use_outside_mousedown, Icon};
 use crate::hooks::field::use_field;
 use crate::hooks::game::{handle_rescan, CONFLICTS, RESCANNING};
-use crate::hooks::mods::{handle_batch_remove, handle_batch_toggle, ACTIVE_MODULE_ID, FILTER_TYPE, MODULES, NEXUS_API_KEY, SEARCH_QUERY, SELECTED_MODS, SORT_BY};
-use crate::hooks::update_checker::{handle_update_all, run_check, UPDATE_ALL_BUSY, UPDATE_ALL_PROGRESS, UPDATE_COUNT};
+use crate::hooks::mods::{handle_batch_remove, handle_batch_toggle, ACTIVE_MODULE_ID, FILTER_TYPE, MODULES, SEARCH_QUERY, SELECTED_MODS, SORT_BY};
+use crate::hooks::update_checker::{can_download, handle_update_all, run_check, UPDATE_ALL_BUSY, UPDATE_ALL_PROGRESS, UPDATE_COUNT};
 use crate::i18n::Texts;
 use crate::icons;
 use crate::state::{t, LANG};
@@ -210,7 +210,7 @@ pub fn ModulesTab() -> Element {
     let rescanning = *RESCANNING.read();
     let update_count = *UPDATE_COUNT.read();
     let update_all_busy = *UPDATE_ALL_BUSY.read();
-    let has_key = !NEXUS_API_KEY.read().is_empty();
+    let can_download = can_download();
     let sort = SORT_BY.read().clone();
     let sort_label = SORT_OPTIONS.iter().find(|(v, _)| *v == sort).map(|(_, l)| l(t)).unwrap_or_default();
     let sort_open = SORT_MENU.read().is_some();
@@ -324,9 +324,9 @@ pub fn ModulesTab() -> Element {
                         if rescanning { "{t.rescanning}" } else { "{t.rescanMods}" }
                     }
 
-                    // Update all: with an API key (without one each card's
-                    // button opens the Nexus page) and outdated mods present.
-                    if has_key && update_count > 0 {
+                    // Update all: where HZMM can download (else each card's
+                    // button opens Nexus) and outdated mods are present.
+                    if can_download && update_count > 0 {
                         button {
                             onclick: move |_| handle_update_all(),
                             disabled: update_all_busy,
