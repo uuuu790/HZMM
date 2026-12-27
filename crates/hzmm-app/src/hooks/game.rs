@@ -241,9 +241,14 @@ async fn launch_now() {
     // question was open): no running push comes then, as the answer didn't
     // change, so the launch is confirmed here. Steam still gets the request.
     confirm_launch_if_running();
-    if let Err(e) = call(hzmm_core::game::launch).await {
-        set_launch_state(LaunchState::Idle);
-        clear_launch_timeout();
+    let launched = call(hzmm_core::game::launch).await;
+    if matches!(launched, Ok(true)) {
+        return;
+    }
+    set_launch_state(LaunchState::Idle);
+    clear_launch_timeout();
+    // Ok(false): the player just said no to Windows' administrator question.
+    if let Err(e) = launched {
         let t = t();
         let raw = e.message;
         add_toast(

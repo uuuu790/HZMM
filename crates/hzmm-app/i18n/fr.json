@@ -419,5 +419,7 @@
   "interruptedInstall": "Une installation n’a pas abouti : les mods qu’elle installait sont peut-être absents ou installés seulement en partie. Réinstallez-les. Ce qu’elle avait mis de côté se trouve dans ce dossier. Si vous préférez remettre cela en place, utilisez le fichier moves.txt de ce dossier : remettez chaque élément au chemin qui suit le ← de sa ligne, en le renommant d’après la dernière partie de ce chemin et en supprimant d’abord ce qui s’y trouve. HZMM supprime ce dossier au bout d’une semaine.",
   "interruptedRestore": "Une restauration de sauvegarde n’a pas abouti : ce monde n’est peut-être restauré qu’en partie. Avant de jouer, restaurez de nouveau la même sauvegarde, ou celle créée automatiquement juste avant la restauration, s’il y en a une.",
   "interruptedBackup": "Une sauvegarde n’a pas abouti et ne peut pas être restaurée. Supprimez-la dans « Sauvegarde de monde ».",
-  "interruptedOpenFolder": "Ouvrir le dossier"
+  "interruptedOpenFolder": "Ouvrir le dossier",
+  "inTempTitle": "HZMM s’exécute depuis un dossier temporaire",
+  "inTempDesc": "Fermez HZMM, extrayez-le de l’archive, placez-le sur le bureau et lancez-le depuis cet emplacement. Sinon, même après une mise à jour, l’ancienne version s’ouvrira de nouveau la prochaine fois."
 }

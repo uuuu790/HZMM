@@ -53,6 +53,8 @@ pub static ACTIVE_TAB: GlobalSignal<Tab> = Signal::global(|| Tab::Dashboard);
 /// The tab before the current one (the slide direction).
 pub static PREV_TAB: GlobalSignal<Tab> = Signal::global(|| Tab::Dashboard);
 pub static MINIMIZE_TO_TRAY: GlobalSignal<bool> = Signal::global(|| true);
+/// HZMM runs from the Temp folder (startup::runs_from_temp).
+pub static IN_TEMP: GlobalSignal<bool> = Signal::global(|| false);
 pub static AUTO_START: GlobalSignal<bool> = Signal::global(|| false);
 pub static UI_ZOOM: GlobalSignal<f64> = Signal::global(|| 1.0);
 /// Power users installing the same archive again and again skip the preview.

@@ -479,6 +479,7 @@ mod tests {
             (3, "ENOENT"),
             (123, "ENOENT"),
             (5, "EPERM"),
+            (740, "EACCES"),
             (998, "EACCES"),
             (32, "EBUSY"),
             (33, "EBUSY"),

@@ -419,5 +419,7 @@
   "interruptedInstall": "Eine Installation wurde nicht abgeschlossen, daher sind die Mods, die sie installierte, womöglich nicht oder nur teilweise installiert: Installieren Sie sie erneut. Was sie beiseitegelegt hatte, liegt in diesem Ordner. Wollen Sie stattdessen das zurücklegen, nutzen Sie moves.txt in diesem Ordner: Verschieben Sie jedes Element zurück an den Pfad hinter dem ← in seiner Zeile, benennen Sie es nach dem letzten Teil dieses Pfads um und löschen Sie vorher, was dort liegt. HZMM löscht den Ordner nach einer Woche.",
   "interruptedRestore": "Eine Spielstand-Wiederherstellung wurde nicht abgeschlossen, daher ist diese Welt womöglich nur teilweise wiederhergestellt. Stellen Sie vor dem Spielen dasselbe Backup erneut wieder her oder das automatische, das direkt vor der Wiederherstellung erstellt wurde, falls es eines gibt.",
   "interruptedBackup": "Ein Backup wurde nicht abgeschlossen und kann nicht wiederhergestellt werden. Löschen Sie es unter „Spielstand-Backup“.",
-  "interruptedOpenFolder": "Ordner öffnen"
+  "interruptedOpenFolder": "Ordner öffnen",
+  "inTempTitle": "HZMM läuft aus einem temporären Ordner",
+  "inTempDesc": "Schließen Sie HZMM, entpacken Sie es, legen Sie es auf den Desktop und starten Sie es dort. Sonst öffnet sich selbst nach einem Update beim nächsten Mal wieder die alte Version."
 }

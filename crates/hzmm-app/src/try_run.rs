@@ -10,9 +10,11 @@
 //! - `dialogs.json`: the pickers' answers, a JSON array of path arrays, taken
 //!   from the front (none left, or an empty one: the dialog is cancelled);
 //! - `running.txt`: exe names that count as running, one per line;
+//! - `admin.txt`: the game needs administrator rights; what is in it is the
+//!   player's answer to Windows' question (`yes`, or anything else for no);
 //! - `drop.json`: files to drag over the window (see watch_drags).
 
-use hzmm_core::error::Result;
+use hzmm_core::error::{Error, Result};
 use hzmm_core::sys::{Hive, Machine, RealSystem, System};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -46,6 +48,10 @@ pub fn dialog(what: &str) -> Option<Vec<String>> {
     let _ = std::fs::write(&file, serde_json::to_string(&queue).unwrap_or_default());
     note(what, json!(answer));
     Some(answer)
+}
+
+fn admin_answer() -> Option<String> {
+    std::fs::read_to_string(dir()?.join("admin.txt")).ok()
 }
 
 /// The real system, but for what would show on the desktop or change this
@@ -109,7 +115,14 @@ impl System for TrySystem {
         if args.iter().any(|a| a == crate::webview::PAGE_LOST_FLAG) {
             return RealSystem.spawn_detached(exe, args, cwd);
         }
+        if admin_answer().is_some() {
+            return Err(Error { message: format!("spawn {exe} EACCES"), code: Some("EACCES"), extra: None });
+        }
         Ok(())
+    }
+    fn start_from_shell(&self, exe: &str, cwd: &str) -> Result<bool> {
+        note("startFromShell", json!([exe, cwd]));
+        Ok(admin_answer().is_some_and(|answer| answer.trim() == "yes"))
     }
     fn file_version(&self, path: &str) -> Option<String> {
         RealSystem.file_version(path)

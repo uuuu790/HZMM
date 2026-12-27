@@ -25,7 +25,7 @@ use crate::hooks::profiles::init_profiles;
 use crate::hooks::theme::{init_theme, IS_DARK};
 use crate::hooks::toast::{add_toast_with, ToastAction, ToastKind, ToastOptions, ToastPart};
 use crate::hooks::update_checker;
-use crate::state::{get_setting, t, zoom_key, Tab, ACTIVE_TAB, AUTO_START, DISPLAY_SCALE, LANG, MINIMIZE_TO_TRAY, PREV_TAB, SKIP_INSTALL_PREVIEW, SPLASH_GONE, UI_ZOOM, WINDOW_RESIZES};
+use crate::state::{get_setting, t, zoom_key, Tab, ACTIVE_TAB, AUTO_START, DISPLAY_SCALE, IN_TEMP, LANG, MINIMIZE_TO_TRAY, PREV_TAB, SKIP_INSTALL_PREVIEW, SPLASH_GONE, UI_ZOOM, WINDOW_RESIZES};
 use dioxus::desktop::tao::event::Event;
 use dioxus::desktop::{use_muda_event_handler, use_tray_icon_event_handler, use_tray_menu_event_handler, use_wry_event_handler};
 use dioxus::prelude::*;
@@ -86,6 +86,7 @@ async fn start_up() {
     // starts its droplets.
     document::eval("window.hzmmSplash && window.hzmmSplash.uiMounted && window.hzmmSplash.uiMounted()");
     *AUTO_START.write() = call(hzmm_core::startup::auto_start_enabled).await;
+    *IN_TEMP.write() = call(hzmm_core::startup::runs_from_temp).await;
     init_profiles();
     tokio::join!(init_game(), init_version(), init_backups(), init_mods());
     let running = call(hzmm_core::game::is_running).await;
@@ -95,6 +96,18 @@ async fn start_up() {
     *SPLASH_GONE.write() = true;
     crate::shell::mark_started();
     tell_leftovers();
+    tell_in_temp();
+}
+
+/// HZMM was opened inside its zip, from the Temp folder: where to open it
+/// instead, and why. Up until the player closes it, at every such start.
+fn tell_in_temp() {
+    if !*IN_TEMP.peek() {
+        return;
+    }
+    let t = t();
+    let parts = [t.inTempTitle, t.inTempDesc].map(|line| ToastPart { title: line.to_string(), detail: String::new() }).to_vec();
+    add_toast_with(t.inTempTitle, ToastKind::Warning, ToastOptions { duration_ms: Some(0), parts, ..ToastOptions::default() });
 }
 
 /// One notice for whatever a change that didn't finish left, until the

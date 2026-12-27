@@ -122,7 +122,7 @@ pub fn on_window_event(event: &WindowEvent) {
         // at the tray, the app quits.
         WindowEvent::CloseRequested => {
             crate::window_state::save();
-            if !*crate::state::MINIMIZE_TO_TRAY.peek() {
+            if !closes_to_tray() {
                 quit();
             }
         }
@@ -763,12 +763,19 @@ fn system_menu_items(full_screen: bool, minimized: bool, maximized: bool) -> ([(
 /// The close button, and Ctrl+W: to the tray or quit, as the setting says
 /// (Electron's close handler read minimizeToTray each time).
 pub fn close_window() {
-    if *crate::state::MINIMIZE_TO_TRAY.peek() {
+    if closes_to_tray() {
         crate::window_state::save();
         dioxus::desktop::window().window.set_visible(false);
     } else {
         quit();
     }
+}
+
+/// Closing the window leaves HZMM in the tray: the player's setting, but not
+/// for a copy in the Temp folder. Its notice (app.rs) says to close it and
+/// open HZMM from the desktop; from the tray it would answer that launch.
+fn closes_to_tray() -> bool {
+    *crate::state::MINIMIZE_TO_TRAY.peek() && !*crate::state::IN_TEMP.peek()
 }
 
 /// A left-button press on one of the page's resize edges (layout.rs), which

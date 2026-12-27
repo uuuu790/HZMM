@@ -27,6 +27,10 @@ pub trait System: Send + Sync {
     fn reg_delete_tree(&self, hive: Hive, key: &str) -> Result<()>;
     /// Start a program detached from this one (no console window).
     fn spawn_detached(&self, exe: &str, args: &[String], cwd: Option<&str>) -> Result<()>;
+    /// Start a program in `cwd` as a double click on it in Explorer does: if
+    /// it needs administrator rights, Windows asks the player for them.
+    /// Ok(false): the player said no.
+    fn start_from_shell(&self, exe: &str, cwd: &str) -> Result<bool>;
     /// The version resource's FileVersion string (what PowerShell's
     /// `(Get-Item x).VersionInfo.FileVersion` printed), trimmed.
     fn file_version(&self, path: &str) -> Option<String>;
@@ -316,6 +320,55 @@ mod win {
             return Err(Error::msg(format!("Failed to open: {target} (ShellExecute {})", r as isize)));
         }
         Ok(())
+    }
+
+    pub fn start_from_shell(exe: &str, cwd: &str) -> Result<bool> {
+        use windows_sys::Win32::Foundation::{GetLastError, ERROR_CANCELLED};
+        use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+        use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let (verb, file, dir) = (wide("open"), wide(exe), wide(cwd));
+        let code = unsafe {
+            let hr = CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
+            let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            // No error box of Windows' own (its question still comes): the
+            // caller tells what failed. NOASYNC: started, or not, on return.
+            info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+            info.hwnd = own_window_in_front();
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = file.as_ptr();
+            info.lpDirectory = dir.as_ptr();
+            info.nShow = SW_SHOWNORMAL;
+            let code = if ShellExecuteExW(&mut info) != 0 { 0 } else { GetLastError() };
+            if hr >= 0 {
+                CoUninitialize();
+            }
+            code
+        };
+        match code {
+            0 => Ok(true),
+            ERROR_CANCELLED => Ok(false),
+            code => Err(crate::error::spawn_error(std::io::Error::from_raw_os_error(code as i32), exe)),
+        }
+    }
+
+    /// The window in front if it is this program's, else none. Asked for
+    /// administrator rights in its name, Windows' question comes up at once;
+    /// in nobody's, it may only blink in the taskbar.
+    fn own_window_in_front() -> windows_sys::Win32::Foundation::HWND {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+        unsafe {
+            let front = GetForegroundWindow();
+            let mut owner = 0u32;
+            GetWindowThreadProcessId(front, &mut owner);
+            if owner == GetCurrentProcessId() {
+                front
+            } else {
+                std::ptr::null_mut()
+            }
+        }
     }
 
     pub fn show_in_folder(path: &str) {
@@ -678,6 +731,18 @@ impl System for RealSystem {
         cmd.spawn().map(|_| ()).map_err(|e| crate::error::spawn_error(e, exe))
     }
 
+    fn start_from_shell(&self, exe: &str, cwd: &str) -> Result<bool> {
+        #[cfg(windows)]
+        {
+            win::start_from_shell(exe, cwd)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (exe, cwd);
+            Err(Error::msg("not supported"))
+        }
+    }
+
     fn file_version(&self, path: &str) -> Option<String> {
         #[cfg(windows)]
         {
@@ -788,6 +853,15 @@ pub(crate) mod fake {
         pub powershell_runs: Mutex<usize>,
         /// spawn_detached fails with this.
         pub spawn_error: Mutex<Option<String>>,
+        /// spawn_detached fails as for a program that needs administrator
+        /// rights.
+        pub needs_admin: Mutex<bool>,
+        /// (exe, cwd) handed to start_from_shell.
+        pub shell_started: Mutex<Vec<(String, String)>>,
+        /// The player says no to Windows' administrator question.
+        pub admin_refused: Mutex<bool>,
+        /// start_from_shell fails with this Windows error.
+        pub shell_error: Mutex<Option<i32>>,
         /// reg_set_string fails with this.
         pub reg_write_error: Mutex<Option<String>>,
     }
@@ -838,8 +912,19 @@ pub(crate) mod fake {
             if let Some(e) = self.spawn_error.lock().unwrap().clone() {
                 return Err(Error::msg(e));
             }
+            if *self.needs_admin.lock().unwrap() {
+                // ERROR_ELEVATION_REQUIRED
+                return Err(crate::error::spawn_error(std::io::Error::from_raw_os_error(740), exe));
+            }
             self.spawned.lock().unwrap().push((exe.into(), args.to_vec()));
             Ok(())
+        }
+        fn start_from_shell(&self, exe: &str, cwd: &str) -> Result<bool> {
+            self.shell_started.lock().unwrap().push((exe.into(), cwd.into()));
+            if let Some(raw) = *self.shell_error.lock().unwrap() {
+                return Err(crate::error::spawn_error(std::io::Error::from_raw_os_error(raw), exe));
+            }
+            Ok(!*self.admin_refused.lock().unwrap())
         }
         fn file_version(&self, path: &str) -> Option<String> {
             self.versions.lock().unwrap().get(path).cloned()
@@ -884,6 +969,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("gone").join("HumanitZ.exe").to_string_lossy().into_owned();
         let e = RealSystem.spawn_detached(&gone, &[], None).unwrap_err();
+        assert_eq!((e.code, e.message), (Some("ENOENT"), format!("spawn {gone} ENOENT")));
+        // From the shell too, and without a box of Windows' own.
+        let e = RealSystem.start_from_shell(&gone, &dir.path().to_string_lossy()).unwrap_err();
         assert_eq!((e.code, e.message), (Some("ENOENT"), format!("spawn {gone} ENOENT")));
     }
 

@@ -156,3 +156,35 @@ fn a_launch_clears_what_crashes_and_updates_left() {
     assert_eq!(run_entry(&t), Some(exe(&t)));
     assert!(crate::nxm::status(&t).is_default);
 }
+
+#[test]
+fn only_a_copy_in_the_temp_folder_runs_from_temp() {
+    let mut t = test_core();
+    let root = t.root_str();
+    let mut runs_at = |folder: &str| {
+        let folder = crate::node_path::join2(&root, folder);
+        fs::create_dir_all(&folder).unwrap();
+        let exe = crate::node_path::join2(&folder, "HZMM Manager.exe");
+        fs::write(&exe, "HZMM").unwrap();
+        t.core.dirs.exe_path = exe.into();
+        runs_from_temp(&t)
+    };
+    assert!(!runs_at("app"));
+    assert!(!runs_at("home\\Desktop"));
+    assert!(!runs_at("temporary"));
+    // As Explorer, WinRAR and 7-Zip unpack a program opened inside a zip.
+    assert!(runs_at("temp\\Temp1_HZMM Manager v2.0.2.zip"));
+    assert!(runs_at("temp\\Rar$EXa7012.4581"));
+    assert!(runs_at("TEMP\\7zO0C4D1B2A"));
+
+    // TEMP by another way to the same folder (a short name, a junction).
+    let link = crate::node_path::join2(&root, "linked");
+    crate::test_util::make_junction(&link, &crate::node_path::join2(&root, "temp"));
+    t.core.dirs.temp_dir = link.into();
+    assert!(runs_from_temp(&t));
+
+    // TEMP unset: Windows names the profile folder, with the Desktop in it.
+    t.core.dirs.temp_dir = t.dirs.home_dir.clone();
+    t.core.dirs.exe_path = t.dirs.home_dir.join("Desktop").join("HZMM Manager.exe");
+    assert!(!runs_from_temp(&t));
+}

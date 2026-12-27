@@ -419,5 +419,7 @@
   "interruptedInstall": "An install didn't finish, so the mods it was installing may be missing or only partly installed: install them again. What it had moved aside is in this folder. To put that back instead, use the folder's moves.txt: move each item back to the path after the ← on its line, renaming it to that path's last part and deleting what is there first. HZMM deletes the folder after a week.",
   "interruptedRestore": "A save restore didn't finish, so this world may be only partly restored. Before you play, restore the same backup again, or the automatic one made just before the restore, if there is one.",
   "interruptedBackup": "A backup didn't finish and can't be restored. Delete it in World Save Backup.",
-  "interruptedOpenFolder": "Open folder"
+  "interruptedOpenFolder": "Open folder",
+  "inTempTitle": "HZMM is running from a temporary folder",
+  "inTempDesc": "Close HZMM, extract it from the zip, put it on your desktop and open it there. Otherwise, even after an update, the old version will open again next time."
 }

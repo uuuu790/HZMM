@@ -228,6 +228,46 @@ fn another_copy_is_started_from_its_exe() {
     assert_eq!(launch(&l.t).unwrap_err().message, "Game executable not found");
 }
 
+/// A copy outside Steam's libraries, set as the game: (its folder, its exe).
+fn other_copy(l: &Lib) -> (String, String) {
+    let copy = np::join2(&l.root, "HumanitZ copy");
+    let exe = np::join2(&copy, "HumanitZ.exe");
+    put(&exe, "x");
+    fs::create_dir_all(crate::pjoin!(copy, "HumanitZ", "Content")).unwrap();
+    l.t.config.set("gamePath", json!(copy)).unwrap();
+    (copy, exe)
+}
+
+#[test]
+fn a_copy_that_needs_administrator_rights_is_started_by_asking_windows() {
+    let l = lib();
+    let (copy, exe) = other_copy(&l);
+    *l.t.sys.needs_admin.lock().unwrap() = true;
+    assert!(launch(&l.t).unwrap());
+    assert!(l.t.sys.spawned.lock().unwrap().is_empty());
+    assert_eq!(*l.t.sys.shell_started.lock().unwrap(), vec![(exe.clone(), copy)]);
+    assert!(log_text(&l.t).contains(&format!("Game launched (direct fallback): {exe}")));
+
+    // The player says no: not started, and no error.
+    *l.t.sys.admin_refused.lock().unwrap() = true;
+    assert!(!launch(&l.t).unwrap());
+    assert!(log_text(&l.t).contains("Game not launched: the administrator rights were refused"));
+
+    // Windows doesn't start it either.
+    *l.t.sys.shell_error.lock().unwrap() = Some(2);
+    assert_eq!(launch(&l.t).unwrap_err().message, format!("spawn {exe} ENOENT"));
+    assert!(log_text(&l.t).contains(&format!("Game launch (direct fallback) failed: spawn {exe} ENOENT")));
+}
+
+#[test]
+fn a_copy_that_fails_to_start_for_another_reason_asks_nothing() {
+    let l = lib();
+    other_copy(&l);
+    *l.t.sys.spawn_error.lock().unwrap() = Some("spawn EFTYPE".into());
+    assert_eq!(launch(&l.t).unwrap_err().message, "spawn EFTYPE");
+    assert!(l.t.sys.shell_started.lock().unwrap().is_empty());
+}
+
 // --- the game-running poller ------------------------------------------------------
 
 fn asked(t: &TestCore) -> usize {

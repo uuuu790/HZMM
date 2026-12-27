@@ -9,6 +9,7 @@ use crate::error::Result;
 use crate::mods_download;
 use crate::mods_install;
 use crate::nxm;
+use crate::path_safety::is_real_path_within;
 use crate::sys::Hive;
 use serde_json::Value;
 
@@ -73,6 +74,16 @@ fn repoint_auto_start(core: &Core) {
             core.log.warn(format!("Auto-start: re-pointing it failed: {}", e.message));
         }
     }
+}
+
+/// This exe lies in the Temp folder: HZMM was opened right inside its zip,
+/// which Windows unpacks there first. An update then replaces only that copy,
+/// and the next start from the zip is the old version again. A Temp folder
+/// that holds the player's own folder is not one: with TEMP unset, Windows
+/// gives the profile folder for it.
+pub fn runs_from_temp(core: &Core) -> bool {
+    let temp = core.dirs.temp_dir.to_string_lossy();
+    is_real_path_within(&temp, &exe(core)) && !is_real_path_within(&temp, &core.dirs.home_dir.to_string_lossy())
 }
 
 /// What index.ts did at app-ready before opening the window, in its order:

@@ -139,7 +139,8 @@ pub fn launch(core: &Core) -> Result<bool> {
 /// exe started directly bypasses Steam, the Steam API can't come up with the
 /// right app id and hosting a multiplayer game fails ("Could not bind local
 /// address"). Any other copy: its exe, directly, and a failure to start it is
-/// an error rather than a pretend success.
+/// an error rather than a pretend success. Ok(false): the exe needs
+/// administrator rights, and the player said no when Windows asked for them.
 fn launch_game(core: &Core, game_path: &str) -> Result<bool> {
     if steam::is_steam_game(core, game_path) {
         core.sys.open_external(&format!("steam://rungameid/{}", steam::HUMANITZ_APP_ID))?;
@@ -147,16 +148,21 @@ fn launch_game(core: &Core, game_path: &str) -> Result<bool> {
         return Ok(true);
     }
     let exe = steam::game_exe(game_path).ok_or_else(|| Error::msg("Game executable not found"))?;
-    match core.sys.spawn_detached(&exe, &[], Some(game_path)) {
-        Ok(()) => {
-            core.log.info(format!("Game launched (direct fallback): {exe}"));
-            Ok(true)
+    let started = match core.sys.spawn_detached(&exe, &[], Some(game_path)) {
+        // EACCES: the exe is set to run as administrator. A program without
+        // those rights can't start it, a double click on it can: Windows asks.
+        Err(err) if err.code == Some("EACCES") => {
+            core.log.info(format!("The game needs administrator rights, so Windows asks for them ({})", err.message));
+            core.sys.start_from_shell(&exe, game_path)
         }
-        Err(err) => {
-            core.log.error(format!("Game launch (direct fallback) failed: {}", err.message));
-            Err(err)
-        }
+        other => other.map(|()| true),
+    };
+    match &started {
+        Ok(true) => core.log.info(format!("Game launched (direct fallback): {exe}")),
+        Ok(false) => core.log.info("Game not launched: the administrator rights were refused"),
+        Err(err) => core.log.error(format!("Game launch (direct fallback) failed: {}", err.message)),
     }
+    started
 }
 
 // --- vanilla launch: a set an older build left pending ------------------------------
